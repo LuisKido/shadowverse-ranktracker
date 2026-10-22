@@ -4,7 +4,9 @@
 
 **Blocked by:** 03 — Importar una Lista desde un link a un Mazo nuevo
 
-**Status:** ready-for-agent
+**Status:** done
+
+**Done:** 9630843
 
 - [x] Se crea una Partida con Lista, Orden de turno, Modo (por defecto Ranked) y Formato (por defecto Rotation). Solo puede haber una Partida en curso.
 - [x] El Turno actual (jugador y número por jugador) se deriva del Orden de turno y de los avances explícitos de Turno. Yo Primero: mi T1, su T1, mi T2…; yo Segundo: su T1, mi T1, su T2… Un Turno puede quedar sin eventos.

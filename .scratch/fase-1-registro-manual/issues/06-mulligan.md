@@ -4,7 +4,9 @@
 
 **Blocked by:** 05 — Registro mínimo de una Partida (tracer bullet)
 
-**Status:** ready-for-agent
+**Status:** done
+
+**Done:** 9630843
 
 - [x] Una Partida puede tener un Mulligan con exactamente 4 Cartas de Mano inicial, cada una Conservada o Devuelta, y tantos Reemplazos como Cartas Devueltas.
 - [x] Un Mulligan inconsistente (más o menos de 4 Cartas, o Reemplazos que no coinciden con las Devueltas) se rechaza con un error de dominio claro.

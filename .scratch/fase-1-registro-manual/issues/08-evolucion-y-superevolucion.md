@@ -4,7 +4,9 @@
 
 **Blocked by:** 07 — Turnos del Rival y Etiquetas del Rival
 
-**Status:** ready-for-agent
+**Status:** done
+
+**Done:** 9630843
 
 - [x] Un evento de Turno puede ser Carta jugada, Evolución o Superevolución. En la Evolución y la Superevolución, la Carta es el Seguidor objetivo. Todos llevan la hora exacta de registro.
 - [x] Ambos jugadores pueden registrar Evoluciones y Superevoluciones. El buscador usa el mismo pool que las Cartas jugadas de ese jugador.

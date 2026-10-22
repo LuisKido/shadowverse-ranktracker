@@ -6,7 +6,9 @@ Contexto: spec en `.scratch/fase-1-registro-manual/spec.md`, glosario en `CONTEX
 
 **Blocked by:** None — can start immediately.
 
-**Status:** ready-for-agent
+**Status:** done
+
+**Done:** 9630843
 
 - [x] Backend Python con FastAPI que escucha solo en `localhost`, con un endpoint de salud.
 - [x] Persistencia SQLite local, con esquema versionado por migraciones desde el inicio. El archivo de base de datos está ignorado por git.

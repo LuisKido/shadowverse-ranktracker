@@ -10,7 +10,9 @@ Decisiones del usuario: GUI/UX antes que los tickets 06–08; grilla + buscador;
 
 **Blocked by:** 05 — Registro mínimo de una Partida
 
-**Status:** ready-for-agent
+**Status:** done
+
+**Done:** 9630843
 
 ## Comportamiento (Seam 3: vitest + Testing Library contra el cliente de API falso)
 

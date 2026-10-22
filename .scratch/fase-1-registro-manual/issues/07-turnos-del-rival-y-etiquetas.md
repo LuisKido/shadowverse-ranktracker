@@ -4,7 +4,9 @@
 
 **Blocked by:** 05 — Registro mínimo de una Partida (tracer bullet)
 
-**Status:** ready-for-agent
+**Status:** done
+
+**Done:** 9630843
 
 - [x] En los Turnos del Rival se registran Cartas jugadas del Rival, con la hora exacta de registro. Registrarlas es opcional y un Turno del Rival sin eventos es válido.
 - [x] Advertencias en la respuesta exitosa, sin error: una Carta propia que no está en la Lista y no es generada; una Carta del Rival que no es de su Clase, neutral ni generada (si la Clase rival ya está indicada).
