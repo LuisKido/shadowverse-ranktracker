@@ -1,0 +1,18 @@
+{
+  "name": "shadowverse-ranktracker",
+  "private": true,
+  "scripts": {
+    "setup": "npm run setup:backend && npm run setup:frontend",
+    "setup:backend": "py -m venv backend/.venv && backend\\.venv\\Scripts\\python -m pip install -e \"backend[dev]\"",
+    "setup:frontend": "npm install --prefix frontend",
+    "dev": "concurrently -n backend,frontend -c blue,magenta \"npm:dev:backend\" \"npm:dev:frontend\"",
+    "dev:backend": "cd backend && .venv\\Scripts\\python -m uvicorn ranktracker.app:create_app --factory --host 127.0.0.1 --port 8000 --reload",
+    "dev:frontend": "npm run dev --prefix frontend",
+    "test": "npm run test:backend && npm run test:frontend",
+    "test:backend": "cd backend && .venv\\Scripts\\python -m pytest",
+    "test:frontend": "npm test --prefix frontend"
+  },
+  "devDependencies": {
+    "concurrently": "^10.0.6"
+  }
+}

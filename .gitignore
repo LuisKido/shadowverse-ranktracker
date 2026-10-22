@@ -1,0 +1,21 @@
+# Node
+node_modules/
+dist/
+
+# Python
+__pycache__/
+.venv/
+
+# Local data / secrets
+.env
+*.db
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+
+# Tooling caches
+.pytest_cache/
+*.egg-info/
+*.tsbuildinfo
