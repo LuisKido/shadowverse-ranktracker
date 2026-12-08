@@ -15,6 +15,11 @@ dependencies = [
 dev = [
     "pytest",
 ]
+vision = [
+    "opencv-python-headless",
+    "numpy",
+    "av",
+]
 
 [build-system]
 requires = ["setuptools>=69"]
@@ -24,7 +29,7 @@ build-backend = "setuptools.build_meta"
 include = ["ranktracker*"]
 
 [tool.setuptools.package-data]
-ranktracker = ["migrations/script.py.mako"]
+ranktracker = ["migrations/script.py.mako", "vision/templates/*.png"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

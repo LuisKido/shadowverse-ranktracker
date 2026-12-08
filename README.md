@@ -43,6 +43,17 @@ cd backend
 .venv\Scripts\alembic revision -m "descripcion"
 ```
 
+## Detección desde grabaciones (Fase 2, en curso)
+
+Lista las Partidas de una grabación de OBS, con su Orden de turno, Resultado y Turnos:
+
+```sh
+cd backend
+.venv\Scripts\python -m ranktracker.vision.scan "..\samples\grabaciones\partida.mp4"
+```
+
+Analiza 2 fotogramas por segundo, unas 30 veces más rápido que el video. Solo mira la pantalla (ADR 0001). Las plantillas de la interfaz están en `backend/ranktracker/vision/templates/`.
+
 ## Tests
 
 ```sh
@@ -56,3 +67,4 @@ Costuras de test (ver la spec en `.scratch/fase-1-registro-manual/spec.md`):
 1. **API HTTP** (`backend/tests/`): la app FastAPI con `TestClient` y una SQLite temporal por test (fixture `client`).
 2. **Fuente LatAm** (`backend/tests/test_latam_source_contract.py`): un contrato que toda implementación del puerto `LatamSource` debe cumplir. Hoy corre contra `FakeLatamSource`, que usa respuestas reales grabadas en `backend/tests/fixtures/latam/`. Ningún test llama al sitio real.
 3. **Frontend** (`frontend/src/**/*.test.tsx`): vitest + Testing Library contra `fakeApiClient`.
+4. **Visión** (`backend/tests/test_vision_*.py`): la línea de tiempo con secuencias sintéticas, y el clasificador contra fotogramas reales etiquetados en `samples/fixtures/frames/<estado>/` (ignorados por Git; esos tests se saltan si la carpeta falta).

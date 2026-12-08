@@ -19,3 +19,6 @@ Thumbs.db
 .pytest_cache/
 *.egg-info/
 *.tsbuildinfo
+
+# Phase 2 samples: match recordings and screenshots (large, personal)
+samples/

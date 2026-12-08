@@ -23,4 +23,26 @@ El 2026-10-22 se probó el registro manual de la Fase 1 en una Partida real. Fun
 - ¿Cómo corrige el jugador una detección equivocada? Probablemente reutilizando la interfaz de registro de la Fase 1.
 - ¿Qué precisión mínima hace que valga la pena frente al registro manual?
 
+## Observaciones de las grabaciones (2026-12-08)
+
+Muestras en `samples/grabaciones/` (ignoradas por Git), OBS, MP4 H.264 1920×1080 a 60 fps, sin reescalar:
+
+- `2026-10-22 16-52-10.mp4` (4 min): **una** Partida. Imperial vs Rúnico, Primero, Victoria.
+- `2026-10-22 20-02-56.mp4` (73 min): **unas 8 Partidas seguidas** con menús entre medio. Hay Victorias y pantallas "RESULTADO" (probablemente Derrotas) y al menos una yendo Segundo. Ninguna está registrada en la Fase 1: no hay verdad de referencia y habrá que etiquetarla a mano.
+
+Lo que se ve en pantalla (resuelve varias incógnitas de `research.md`):
+
+| Momento | Señal visual |
+| --- | --- |
+| Pantalla VS | Emblemas grandes "1.º" / "2.º", nombre de Clase en texto ("Imperial", "Rúnico", "Dimensional") con su ícono, nick y PM de ambos. |
+| Mulligan | 4 Cartas con nombre, "MANTENER"/"CAMBIAR", "Juegas 1.º/2.º", "Tu rival está seleccionando...". |
+| Inicio de Turno | Banner central "TU TURNO" / "TURNO DEL RIVAL" con "Evolución/Superevolución disponible en N turno(s)". También "EVOLUCIÓN DISPONIBLE" y "SUPEREVOLUCIÓN DISPONIBLE". |
+| Turno en curso | Botón persistente a la derecha: azul "Terminar turno" (Turno propio) o rojo "Turno del rival". Es la señal más estable para saber de quién es el Turno. |
+| Carta jugada por el Rival | Aparece **agrandada** con el nombre en la cabecera (p. ej. "Premonición" arriba a la derecha, "Arcoíris Radiante" al centro, "Destructor Ardiente" grande a la izquierda) durante ~1 s. |
+| Efectos activados | Cuadros a la izquierda con **nombre de la Carta + texto del efecto** ("Shikigami Demoníaco — Aplica Carga Mágica a tu mano"), para ambos jugadores. |
+| Contadores | Mano / mazo / cementerio: propios abajo a la izquierda, del Rival arriba a la derecha. PJ "x/y" sobre el botón de Turno. |
+| Resultado | Victoria: "VICTORIA" en grande y después como encabezado (con "Racha de N victorias"). Derrota: "FIN DE LA BATALLA" y después el encabezado "RESULTADO" (confirmado por Luis en 3 Derrotas). Si el Rival se rinde: "Tu rival abandonó la partida." sobre la "VICTORIA". Falta ver cómo se muestra una Rendición propia. |
+
+Otros datos de las muestras (Luis, 2026-12-08): todas las Partidas son Ranked y Rotation. Hay pocas Cartas con estilo o arte distinto, y el nombre sigue siendo el mismo. Por eso, para reconocer Cartas conviene leer el nombre antes que comparar el arte.
+
 ## Comments

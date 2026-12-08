@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "setup": "npm run setup:backend && npm run setup:frontend",
-    "setup:backend": "py -m venv backend/.venv && backend\\.venv\\Scripts\\python -m pip install -e \"backend[dev]\"",
+    "setup:backend": "py -m venv backend/.venv && backend\\.venv\\Scripts\\python -m pip install -e \"backend[dev,vision]\"",
     "setup:frontend": "npm install --prefix frontend",
     "dev": "concurrently -n backend,frontend -c blue,magenta \"npm:dev:backend\" \"npm:dev:frontend\"",
     "dev:backend": "cd backend && .venv\\Scripts\\python -m uvicorn ranktracker.app:create_app --factory --host 127.0.0.1 --port 8000 --reload",
