@@ -4,9 +4,10 @@
 
 **Blocked by:** —
 
-**Status:** ready-for-human
+**Status:** done
 
-> Implementado; falta que Luis revise la salida del comando contra los videos.
+**Done:** 687a2be
+
 
 - [x] El detector se divide en dos piezas con su propia costura de test:
   - **Clasificador de fotograma**: un fotograma → estado de pantalla (Mulligan, Turno propio, Turno del Rival, Victoria, Resultado no victorioso, otro). Se prueba contra fotogramas reales de `samples/` (fixtures locales, ignorados por Git; los tests se saltan si faltan).
@@ -14,7 +15,7 @@
 - [x] El Turno de cada jugador se deduce del botón de la derecha ("Terminar turno" azul / "Turno del rival" rojo). El Orden de turno sale de quién tiene el primer Turno, solo si se vio el Mulligan ("Aceptar"); si la grabación empezó a mitad de una Partida, queda incompleta y sin Orden de turno.
 - [x] El ruido breve (animaciones que tapan el botón) no crea Turnos falsos: se clasifica como "otro" y no corta el Turno.
 - [x] Una Partida termina en la pantalla de Victoria o de "RESULTADO". Los menús entre Partidas no generan Partidas; más de 45 s sin Turnos también cierra la Partida.
-- [ ] Luis revisa que la salida del comando coincida con los videos. Ya coincide con el contact sheet de `2026-10-22 16-52-10.mp4`: Primero, Victoria y 13 Turnos.
+- [x] Luis revisó la salida del comando sobre ambas grabaciones (2026-12-08): correcta.
 - [ ] Fuera de alcance: Clase del Rival, Mulligan, Cartas jugadas, Evolución, escribir en la base de datos.
 
 ## Comments
