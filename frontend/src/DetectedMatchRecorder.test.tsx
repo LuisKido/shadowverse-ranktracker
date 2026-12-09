@@ -77,6 +77,17 @@ describe("TurnLog", () => {
     expect(chip).toHaveTextContent("→ robaste 1 · a tu mano: Caballero");
     expect(within(chip).getByTitle("Deducido de lo que hace la Carta (card_effects.json)")).toBeInTheDocument();
   });
+
+  it("shows each recorded card's art next to its name", async () => {
+    const server = fakeMatchServer();
+    await server.detectorStarts("first");
+    await server.api.recordEvent(server.current!.id, PHILDAU);
+
+    render(<TurnLog match={server.current!} warnings={new Map()} />);
+
+    const chip = within(screen.getByRole("list", { name: "Tu Turno 1" })).getByRole("listitem");
+    expect(chip.querySelector("img.card-art")?.getAttribute("src")).toBe(`/api/cards/${PHILDAU}/art`);
+  });
 });
 
 describe("Detected match: the detector drives, I correct", () => {

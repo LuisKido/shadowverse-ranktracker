@@ -1700,7 +1700,7 @@ textarea:focus-visible {
 
 .live-list li {
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: auto auto 1fr auto;
   align-items: center;
   gap: 0.6rem;
   padding: 0.35rem 0.5rem;
@@ -1843,4 +1843,29 @@ textarea:focus-visible {
 .turn-log li.is-fusion {
   opacity: 0.65;
   border-style: dashed;
+}
+
+/* Card art thumbnails (ticket 23): beside a card's name, the top of its art */
+.card-art {
+  display: inline-block;
+  width: 2.6rem;
+  height: 1.9rem;
+  margin-right: 0.45rem;
+  border-radius: 4px;
+  object-fit: cover;
+  vertical-align: middle;
+  flex: none;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.12);
+}
+
+.turn-log .card-art,
+.live-deck-cost .card-art {
+  width: 1.9rem;
+  height: 1.4rem;
+  margin-right: 0.35rem;
+}
+
+.card-art.is-missing {
+  background: rgb(255 255 255 / 0.05);
+  box-shadow: none;
 }

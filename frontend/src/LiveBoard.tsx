@@ -1,5 +1,6 @@
 import type { LiveBoard, LiveBoardFollower, MyCardOnTurn, VersusDeck } from "./api";
 import { className } from "./classes";
+import { CardArt } from "./CardArt";
 import { percent } from "./labels";
 
 /** Fewer matches against the class than this: the opponent's plays are a small sample. */
@@ -141,6 +142,7 @@ function OpponentPanel({ board }: { board: LiveBoard }) {
                 return (
                   <li key={play.base_card_id} title={label} className={play.played_this_match ? "is-played" : undefined}>
                     <span className="card-cost">{play.cost}</span>
+                    <CardArt cardId={play.base_card_id} />
                     <span className="live-list-name">
                       <Arrow versus={play.versus} /> {play.name}
                       {play.played_this_match && <span className="badge is-small">Ya la jugó</span>}
@@ -243,6 +245,7 @@ function MyCard({ card, turn, compact = false }: { card: MyCardOnTurn; turn: num
   return (
     <li className={`live-my-card is-${card.suggestion.replace("_", "-")}${compact ? " is-compact" : ""}`} title={numbers}>
       <span className="card-cost">{card.cost}</span>
+      <CardArt cardId={card.base_card_id} />
       <span className="live-list-name">
         {card.name}
         {!compact && card.copies > 1 && ` ×${card.copies}`}
@@ -301,6 +304,7 @@ function DeckPanel({ board }: { board: LiveBoard }) {
                 .filter((card) => card.cost === cost)
                 .map((card) => (
                   <li key={card.base_card_id}>
+                    <CardArt cardId={card.base_card_id} />
                     {card.name} ×{card.copies_left} · {card.draw_chance === null ? "—" : percent(card.draw_chance)}
                   </li>
                 ))}

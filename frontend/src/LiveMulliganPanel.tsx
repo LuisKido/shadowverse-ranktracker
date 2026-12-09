@@ -1,4 +1,5 @@
 import type { LiveMulligan, LiveMulliganSide } from "./api";
+import { CardArt } from "./CardArt";
 import { percent } from "./labels";
 
 type Suggestion = LiveMulliganSide["suggestion"];
@@ -70,7 +71,7 @@ export function LiveMulliganPanel({ mulligan }: { mulligan: LiveMulligan }) {
             {mulligan.cards.map((card, index) => (
               <tr key={index}>
                 <th scope="row">
-                  <span className="card-cost">{card.cost}</span> {card.name}
+                  <span className="card-cost">{card.cost}</span> <CardArt cardId={card.card_id} />{card.name}
                 </th>
                 <SideCell label="Primero" side={card.first} />
                 <SideCell label="Segundo" side={card.second} />

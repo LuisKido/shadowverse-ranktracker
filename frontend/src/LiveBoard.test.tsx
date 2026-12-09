@@ -202,4 +202,23 @@ describe("LiveBoardPanel", () => {
 
     expect(within(screen.getByRole("region", { name: "El Rival en su Turno 2" })).getByText("Pocos datos")).toBeInTheDocument();
   });
+
+  it("shows the art of the cards in my hand, in my deck and of what the opponent tends to play", () => {
+    render(<LiveBoardPanel board={board} />);
+
+    const mine = screen.getByRole("region", { name: "Tu mano en tu Turno 3" });
+    expect(within(within(mine).getByRole("list", { name: "Sabes que tienes" })).getAllByRole("listitem").map(artOf)).toEqual([
+      "/api/cards/10103110/art",
+      "/api/cards/10124110/art",
+    ]);
+    const deck = screen.getByRole("region", { name: "Tu Mazo" });
+    expect(within(within(deck).getByRole("group", { name: "Coste 5" })).getAllByRole("listitem").map(artOf)).toEqual([
+      "/api/cards/10124110/art",
+    ]);
+    expect(artOf(screen.getByTitle(/^Abanico de Otohime:/))).toBe("/api/cards/10143210/art");
+  });
 });
+
+function artOf(element: HTMLElement): string | null {
+  return element.querySelector("img.card-art")?.getAttribute("src") ?? null;
+}

@@ -25,3 +25,4 @@ samples/
 
 # Card art downloaded from the LatAm site (python -m ranktracker.vision.art)
 backend/card_art/
+backend/card_thumbs/

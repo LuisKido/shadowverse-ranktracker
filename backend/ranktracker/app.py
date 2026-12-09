@@ -7,10 +7,11 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, StringConstraints
 from sqlalchemy import create_engine
 
+from ranktracker.card_thumbs import THUMBS_DIR, CardThumbnails
 from ranktracker.card_effects import CardEffects, has_fusion, load_card_effects
 from ranktracker.catalog import CardCatalog, UnknownCard
 from ranktracker.decks import DeckInUse, DeckNotFound, Decks
@@ -154,9 +155,11 @@ def create_app(
     latam_source: LatamSource | None = None,
     clock: Callable[[], float] | None = None,
     card_effects: dict[int, CardEffects] | None = None,
+    card_thumbs_dir: Path = THUMBS_DIR,
 ) -> FastAPI:
     """clock: for the live field's age and the Fusion window (time.monotonic by default).
-    card_effects: what the cards of my decks do (card_effects.json by default)."""
+    card_effects: what the cards of my decks do (card_effects.json by default).
+    card_thumbs_dir: where the thumbnails of the cards' art are kept."""
     database_url = database_url or os.environ.get("RANKTRACKER_DATABASE_URL", DEFAULT_DATABASE_URL)
     latam_source = latam_source or LatamSiteClient()
     engine = create_engine(database_url)
@@ -165,6 +168,7 @@ def create_app(
     card_effects = load_card_effects() if card_effects is None else card_effects
     matches = Matches(engine, decks, catalog, card_effects)
     stats = Stats(engine)
+    card_thumbnails = CardThumbnails(lambda image_hash: latam_source.fetch_card_image(image_hash), card_thumbs_dir)
     live_mulligan = LiveMulligan()
     live_field = LiveField(clock) if clock else LiveField()
     fusion_check = FusionCheck(clock) if clock else FusionCheck()
@@ -257,6 +261,17 @@ def create_app(
     @app.post("/api/catalog/sync")
     def sync_catalog():
         return catalog.sync(latam_source)
+
+    @app.get("/api/cards/{card_id}/art")
+    def card_art(card_id: int):
+        card = catalog.cards_by_id([card_id]).get(card_id)
+        if card is None or not card.card_image_hash:
+            raise NotFound()
+        return Response(
+            card_thumbnails.get(card.card_image_hash),
+            media_type="image/jpeg",
+            headers={"Cache-Control": "public, max-age=604800"},  # a card's art does not change
+        )
 
     @app.get("/api/cards")
     def search_cards(

@@ -63,7 +63,7 @@ class TurnNotReached(Exception):
 
 
 class NotFound(Exception):
-    """The requested match or deck list does not exist."""
+    """The requested match, deck list or card does not exist."""
 
 
 @dataclass(frozen=True)

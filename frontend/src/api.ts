@@ -419,6 +419,11 @@ function statsQueryString(filters: StatsFilters): string {
   return params.toString();
 }
 
+/** The thumbnail of a card's art (any card of the catalog, by its card_id). */
+export function cardArtUrl(cardId: number): string {
+  return `/api/cards/${cardId}/art`;
+}
+
 export function createHttpApiClient(baseUrl = ""): ApiClient {
   async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
     let response: Response;

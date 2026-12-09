@@ -17,6 +17,7 @@ def make_client(tmp_path):
             latam_source=latam_source or FakeLatamSource(),
             clock=clock,
             card_effects=card_effects or {},  # not the real card_effects.json: tests say what each card does
+            card_thumbs_dir=tmp_path / "card_thumbs",
         )
         test_client = TestClient(app)
         test_client.__enter__()

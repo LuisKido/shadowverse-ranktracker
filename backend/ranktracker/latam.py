@@ -62,6 +62,8 @@ class LatamSource(Protocol):
 
     def decode_deck(self, deck_hash: str) -> DeckList: ...
 
+    def fetch_card_image(self, image_hash: str) -> bytes: ...
+
 
 def extract_deck_hash(link: str) -> str:
     """The deck hash in a Deck Portal link (its "hash" query parameter)."""

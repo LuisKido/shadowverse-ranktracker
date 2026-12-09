@@ -1,0 +1,49 @@
+# 23 — Miniatura del arte de las Cartas en el front
+
+**What to build:** Una miniatura a color del arte de cada Carta junto a su nombre en el front, para reconocerla de un vistazo durante la Partida.
+
+**Blocked by:** —
+
+**Status:** hecho en la rama `card-art-thumbnails`; falta unirlo a `main`
+
+## Pedido de Luis (2026-12-09)
+
+> "Me gustaría que saliera una miniatura del arte en el front."
+
+## Decisiones
+
+- **Fuente:** la imagen de la Carta del sitio LatAm (ADR 0002), la misma que baja el detector: `/uploads/card_image/es419/card/{hash}.png`, 530×687.
+  - El arte que guarda el detector en `backend/card_art/` no sirve: está en gris y a un cuarto de tamaño.
+- **Miniatura:**
+  - se recorta la parte de arriba del arte, sin coste, nombre ni insignias;
+  - se reduce a ~120 px de ancho y se guarda como JPEG en `backend/card_thumbs/`, fuera de Git.
+  - Se baja la primera vez que alguien la pide; después sale del disco.
+- **API:** `GET /api/cards/{card_id}/art` devuelve `image/jpeg` con caché larga del navegador.
+  - Carta desconocida → 404.
+  - Sitio caído → 502, como el resto de la API.
+- **Front:** un componente `CardArt` (`<img loading="lazy">`). Si la imagen falla, deja un hueco vacío del mismo tamaño, para que las listas no se desarmen. Va en:
+  - el Mulligan en vivo;
+  - Tu Mazo;
+  - tu mano en el tablero;
+  - el registro de Turnos.
+
+## Criterios de aceptación
+
+- [x] Tests de backend (`tests/test_card_art_api.py`):
+  - devuelve un JPEG de la Carta;
+  - la segunda vez no vuelve a pedirla al sitio;
+  - Carta desconocida → 404;
+  - sitio caído → 502.
+- [x] Tests de vitest: `CardArt` y las cuatro vistas muestran la miniatura de cada Carta.
+- [x] Verificado en el navegador con un backend de prueba (8001) y el front de la rama (5175), sobre una copia de la base.
+
+## Hecho (2026-12-09)
+
+- `backend/ranktracker/card_thumbs.py` (`CardThumbnails`) y la ruta `GET /api/cards/{card_id}/art` en `app.py`. `LatamSource` suma `fetch_card_image`.
+- `frontend/src/CardArt.tsx`, usado en:
+  - el Mulligan en vivo;
+  - tu mano y las jugadas del Rival en el tablero;
+  - Tu Mazo;
+  - el registro de Turnos.
+- `.live-list li` sumó una columna para la miniatura.
+- La primera vez que se ve cada Carta, el backend baja su imagen del sitio (~1 s); después la lee de `backend/card_thumbs/`.

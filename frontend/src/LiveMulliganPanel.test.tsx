@@ -28,6 +28,10 @@ function side(inHand: WinrateGroup, deck: WinrateGroup, suggestion: LiveMulligan
   };
 }
 
+function artOf(element: HTMLElement): string | null {
+  return element.querySelector("img.card-art")?.getAttribute("src") ?? null;
+}
+
 const live: LiveMulligan = {
   deck_list_id: 7,
   deck_id: 3,
@@ -103,5 +107,17 @@ describe("LiveMulliganPanel", () => {
     expect(first).toHaveTextContent("Da igualCochera Real");
     const second = within(summary).getByRole("group", { name: "Si vas Segundo" });
     expect(second).toHaveTextContent("Sin datos claros: decide túPhildau, Guardia Leonino ×2, Amalia, Paladina Aceroluz, Cochera Real");
+  });
+
+  it("shows each dealt card's art next to its name", () => {
+    render(<LiveMulliganPanel mulligan={live} />);
+
+    const rows = within(screen.getByRole("table", { name: "Cartas repartidas" })).getAllByRole("rowheader");
+    expect(rows.map(artOf)).toEqual([
+      "/api/cards/10103110/art",
+      "/api/cards/10123140/art",
+      "/api/cards/10022110/art",
+      "/api/cards/10103110/art",
+    ]);
   });
 });

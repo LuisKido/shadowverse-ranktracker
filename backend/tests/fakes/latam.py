@@ -1,7 +1,9 @@
 import json
 from pathlib import Path
 
+import cv2
 import httpx2
+import numpy as np
 
 from ranktracker.latam import Card, DeckList, parse_card_list_pages, parse_deck_hash_detail
 
@@ -21,7 +23,11 @@ def _load(path: Path) -> dict:
 
 
 class FakeLatamSource:
-    """LatamSource backed by responses recorded from the real site."""
+    """LatamSource backed by responses recorded from the real site. Card images are
+    drawn instead: the art area red, the rest (cost, name, text) blue."""
+
+    def __init__(self) -> None:
+        self.images_fetched: list[str] = []
 
     def fetch_cards(self) -> list[Card]:
         pages = sorted(
@@ -38,6 +44,18 @@ class FakeLatamSource:
             else "deckhashdetail_invalid.json"
         )
         return parse_deck_hash_detail(_load(FIXTURES_DIR / recorded))
+
+    def fetch_card_image(self, image_hash: str) -> bytes:
+        self.images_fetched.append(image_hash)
+        return drawn_card_image()
+
+
+def drawn_card_image() -> bytes:
+    """A 530x687 card image like the site's: the art red, the frame and text blue."""
+    image = np.zeros((687, 530, 3), np.uint8)
+    image[:] = (255, 0, 0)  # BGR blue
+    image[60:600, 30:500] = (0, 0, 255)  # BGR red
+    return cv2.imencode(".png", image)[1].tobytes()
 
 
 def recorded_site_transport() -> httpx2.MockTransport:

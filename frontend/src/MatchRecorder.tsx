@@ -5,6 +5,7 @@ import { CardPicker, type ExtraRow, type PickerCard } from "./CardPicker";
 import { CLASS_NAMES, classSlug } from "./classes";
 import { ClosePanel } from "./ClosePanel";
 import { describeError } from "./MatchScreen";
+import { CardArt } from "./CardArt";
 import { OpponentTags } from "./OpponentTags";
 
 export const EVENT_KINDS: { kind: EventKind; label: string; shortcut: string }[] = [
@@ -315,6 +316,7 @@ export function TurnLog({
                   >
                     {event.kind !== "card_play" && <span className="chip-kind">{KIND_PREFIX[event.kind]}</span>}
                     {event.fusion === "fusion" && <span className="chip-kind">Fusión · </span>}
+                    <CardArt cardId={event.card_id} />
                     {event.card_name}
                     {event.fusion === "pending" && <span className="muted"> …</span>}
                     {event.effects && event.effects.length > 0 && (
