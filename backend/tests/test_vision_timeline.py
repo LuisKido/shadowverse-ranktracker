@@ -126,6 +126,38 @@ def test_a_turn_banner_starts_the_turn_even_if_the_button_still_shows_the_previo
     ]
 
 
+def test_a_button_that_lags_the_banner_by_more_than_4_s_does_not_create_turns():
+    """Match #34: late in the match the start-of-turn effects held the button on the
+    opponent's turn for 5 s after "TU TURNO"; that gave a 1 s opponent turn and a new
+    turn of mine that never happened."""
+    states = timeline(MULLIGAN, THEIRS, THEIRS, MY_BANNER, THEIRS, THEIRS, THEIRS, THEIRS, THEIRS, THEIRS, MINE, MINE, WIN)
+
+    (match,) = build_matches(states)
+
+    assert match.turns == [
+        DetectedTurn(player="opponent", number=1, start=1.0),
+        DetectedTurn(player="me", number=1, start=3.0),
+    ]
+
+
+def test_once_the_button_agrees_with_the_banner_it_changes_turns_again():
+    """A quick turn with a missed banner: the button alone ends it, right after agreeing."""
+    states = timeline(MULLIGAN, MY_BANNER, MINE, THEIRS, THEIRS, WIN)
+
+    (match,) = build_matches(states)
+
+    assert [(t.player, t.start) for t in match.turns] == [("me", 1.0), ("opponent", 3.0)]
+
+
+def test_a_misread_banner_stops_silencing_the_button_after_a_while():
+    """A banner read wrongly is never confirmed by the button; it cannot freeze the turn."""
+    states = timeline(MULLIGAN, MINE, MINE, THEIR_BANNER) + timeline(MINE, MINE, THEIRS, WIN, start=30.0)
+
+    (match,) = build_matches(states)
+
+    assert [(t.player, t.start) for t in match.turns] == [("me", 1.0), ("opponent", 3.0), ("me", 30.0), ("opponent", 32.0)]
+
+
 def test_the_button_is_trusted_again_once_the_banner_lag_is_over():
     """If a banner is missed, the button alone still changes turns."""
     states = timeline(MULLIGAN, MY_BANNER, MINE, start=0.0) + timeline(THEIRS, WIN, start=20.0)

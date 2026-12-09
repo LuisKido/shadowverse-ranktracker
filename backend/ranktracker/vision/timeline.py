@@ -18,9 +18,11 @@ DEFAULT_IDLE_GAP = 45.0
 """Seconds without any turn after which the open match is considered over.
 Real matches are separated by more than a minute of menus and matchmaking."""
 
-BUTTON_LAG = 4.0
+BUTTON_LAG = 15.0
 """Seconds after a turn banner during which the turn button may still show the
-previous turn (it changes 2-3 s after the banner)."""
+previous turn. It usually changes 2-3 s after the banner, but start-of-turn effects
+can hold it 5 s or more (match #34). It is trusted again as soon as it agrees with the
+banner; the limit only keeps a misread banner from silencing it for good."""
 
 _TURN_PLAYER: dict[ScreenState, Player] = {
     ScreenState.MY_TURN: "me",
@@ -67,15 +69,20 @@ class _OpenMatch:
     complete: bool
     last_activity: float
     turns: list[DetectedTurn] = field(default_factory=list)
+    banner_player: Player | None = None
     banner_until: float = float("-inf")
-    """Until then, button samples that contradict the last banner are stale."""
+    """Until then, or until the button first shows banner_player, button samples that
+    contradict the last banner are stale."""
 
     def add_banner(self, second: float, player: Player) -> None:
         self.add_turn_sample(second, player)
+        self.banner_player = player
         self.banner_until = second + BUTTON_LAG
 
     def add_button(self, second: float, player: Player) -> None:
-        stale = second <= self.banner_until and self.turns and self.turns[-1].player != player
+        if player == self.banner_player:
+            self.banner_until = float("-inf")  # the button caught up with the banner
+        stale = second <= self.banner_until and player != self.banner_player
         if not stale:
             self.add_turn_sample(second, player)
 
