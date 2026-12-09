@@ -1,5 +1,6 @@
 from datetime import UTC, datetime, timedelta
 
+from tests.fakes.latam import SWORDCRAFT_LINK
 from tests.matches import start_match
 
 
@@ -69,7 +70,8 @@ def play(client, match, card_id):
 
 
 def test_a_card_play_is_recorded_in_my_current_turn_with_its_exact_time(client, deck_list_id):
-    match = start_match(client, deck_list_id)
+    match = start_match(client, deck_list_id, turn_order="second")  # 2 PP on my turn 1: Phildau costs 2
+    client.post(f"/api/matches/{match['id']}/turns/next")
     before = datetime.now(UTC)
 
     response = play(client, match, PHILDAU)
@@ -237,8 +239,50 @@ def test_a_new_match_can_start_once_the_previous_one_is_closed(client, deck_list
     assert start_match(client, deck_list_id, turn_order="second")["id"] != match["id"]
 
 
-def test_new_matches_default_to_ranked_rotation_with_no_list_until_one_is_used(client, deck_list_id):
+def test_new_matches_default_to_ranked_rotation_with_no_list_until_there_is_one(client):
     assert client.get("/api/matches/defaults").json() == {"deck_list_id": None, "mode": "ranked", "format": "rotation"}
+
+
+def test_a_deck_just_imported_is_the_one_new_matches_use(client, deck_list_id):
+    """It was imported to be played: the detector picks it up for the next match."""
+    match = start_match(client, deck_list_id)
+    close(client, match, opponent_class_id=DRAGONCRAFT)
+
+    newer = client.post("/api/decks", json={"name": "Otro Sword", "link": SWORDCRAFT_LINK}).json()["current_list"]["id"]
+
+    assert client.get("/api/matches/defaults").json()["deck_list_id"] == newer
+
+
+def test_the_list_chosen_for_new_matches_is_remembered(client, deck_list_id):
+    newer = client.post("/api/decks", json={"name": "Otro Sword", "link": SWORDCRAFT_LINK}).json()["current_list"]["id"]
+
+    response = client.put("/api/matches/defaults", json={"deck_list_id": deck_list_id})
+
+    assert response.status_code == 200
+    assert client.get("/api/matches/defaults").json()["deck_list_id"] == deck_list_id
+    assert newer != deck_list_id
+    assert client.put("/api/matches/defaults", json={"deck_list_id": 999}).status_code == 404
+
+
+def test_a_chosen_list_that_was_deleted_falls_back_to_the_last_used_one(client, deck_list_id):
+    match = start_match(client, deck_list_id)
+    close(client, match, opponent_class_id=DRAGONCRAFT)
+    other = client.post("/api/decks", json={"name": "Otro Sword", "link": SWORDCRAFT_LINK}).json()
+    client.delete(f"/api/decks/{other['id']}")
+
+    assert client.get("/api/matches/defaults").json()["deck_list_id"] == deck_list_id
+
+
+def test_the_deck_list_of_a_match_can_be_corrected_even_once_closed(client, deck_list_id):
+    match = start_match(client, deck_list_id)
+    close(client, match, opponent_class_id=DRAGONCRAFT)
+    other = client.post("/api/decks", json={"name": "Otro Sword", "link": SWORDCRAFT_LINK}).json()["current_list"]["id"]
+
+    response = client.patch(f"/api/matches/{match['id']}", json={"deck_list_id": other})
+
+    assert response.status_code == 200
+    assert response.json()["deck_list"]["id"] == other
+    assert client.patch(f"/api/matches/{match['id']}", json={"deck_list_id": 999}).status_code == 404
 
 
 def test_new_matches_default_to_the_last_used_list(client, deck_list_id):

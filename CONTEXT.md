@@ -74,6 +74,18 @@ _Avoid_: evo
 Gastar un punto de superevolución para superevolucionar un Seguidor propio en un Turno. Cada jugador tiene 2 por Partida.
 _Avoid_: super evo, SEP
 
+**Carta añadida a la mano** (_Card added to hand_):
+Una Carta que llega a la mano de un jugador durante un Turno por un efecto, no por el robo normal. No es una Carta jugada, aunque después se pueda jugar. Se registra a qué mano llegó (la tuya o la del Rival) y en qué Turno.
+_Avoid_: carta robada, carta generada (si no es una Carta generada)
+
+**Ataque** (_Attack_):
+Un Seguidor que ataca, en un Turno, a un Seguidor del otro jugador o a su líder.
+_Avoid_: combate, golpe
+
+**Seguidor destruido** (_Destroyed follower_):
+Un Seguidor que sale del campo porque murió, en combate o por un efecto. Si vuelve a la mano o es desterrado, no está destruido.
+_Avoid_: muerto, eliminado
+
 ## Mulligan
 
 **Mano inicial** (_Opening hand_):
@@ -97,3 +109,17 @@ _Avoid_: versión, decklist, build
 **Etiqueta** (_Tag_):
 Un rótulo libre del jugador. Se pone en sus Mazos (por ejemplo "aggro") y en el Rival de una Partida para marcar su arquetipo (por ejemplo "Dragon rampa"). El juego no tiene arquetipos oficiales.
 _Avoid_: arquetipo (como entidad), categoría
+
+## Registro automático
+
+**Partida detectada** (_Detected match_):
+Una Partida registrada por el detector a partir de la pantalla del juego, no a mano. Se puede corregir igual que una registrada a mano y se distingue en las estadísticas.
+_Avoid_: partida automática, partida importada
+
+**Evento dudoso** (_Doubtful event_):
+Algo que el detector registró sin estar seguro (una Carta sin nombre reconocido, una Clase del Rival que no cuadra, Turnos que no encajan…), o que el jugador marcó con "Faltó algo". Queda pendiente de Revisión y, mientras lo esté, la Partida queda Incompleta.
+_Avoid_: error, alerta, warning
+
+**Revisión** (_Review_):
+Resolver un Evento dudoso como **Correcto**, **Corregido** (con el dato bueno) o **No pasó** (falso positivo). La resolución y su imagen sirven después como caso de test del detector.
+_Avoid_: validación, moderación

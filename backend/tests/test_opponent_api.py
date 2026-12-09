@@ -41,6 +41,8 @@ def test_the_opponent_s_card_plays_are_recorded_in_their_turn_with_the_exact_tim
 )
 def test_cards_from_the_opponent_s_pool_need_no_warning(client, opponents_turn, card_id):
     client.patch(f"/api/matches/{opponents_turn['id']}", json={"opponent_class_id": DRAGONCRAFT})
+    for _ in range(2):  # their turn 2: 2 PP, enough for any of these cards
+        client.post(f"/api/matches/{opponents_turn['id']}/turns/next")
 
     response = play(client, opponents_turn, card_id)
 

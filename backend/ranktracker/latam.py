@@ -41,6 +41,13 @@ class Card:
     is_token: bool
     is_include_rotation: bool
     card_image_hash: str
+    evo_card_image_hash: str | None = None
+    """The evolved art (followers only): how an evolved follower looks on the field."""
+    skill_text: str = ""
+    """The effect text, free text with the site's markup: keywords come as
+    <color=Keyword>…</color> (ranktracker.card_effects reads them)."""
+    related_card_ids: tuple[int, ...] = ()
+    """The cards it refers to, such as the generated cards it creates."""
 
 
 @dataclass(frozen=True)
@@ -78,11 +85,14 @@ def parse_card_list_pages(pages: Iterable[dict[str, Any]]) -> list[Card]:
     for page in pages:
         data = page["data"]
         for card_id in data["sort_card_id_list"]:
-            cards[card_id] = _parse_card(data["card_details"][str(card_id)]["common"])
+            related = (data.get("cards") or {}).get(str(card_id)) or {}
+            cards[card_id] = _parse_card(data["card_details"][str(card_id)], related.get("related_card_ids") or [])
     return list(cards.values())
 
 
-def _parse_card(common: dict[str, Any]) -> Card:
+def _parse_card(details: dict[str, Any], related_card_ids: list[int]) -> Card:
+    common = details["common"]
+    evo = details.get("evo") or {}  # an empty list for cards that do not evolve
     return Card(
         card_id=common["card_id"],
         base_card_id=common["base_card_id"],
@@ -97,6 +107,9 @@ def _parse_card(common: dict[str, Any]) -> Card:
         is_token=common["is_token"],
         is_include_rotation=common["is_include_rotation"],
         card_image_hash=common["card_image_hash"],
+        evo_card_image_hash=evo.get("card_image_hash"),
+        skill_text=common.get("skill_text") or "",
+        related_card_ids=tuple(related_card_ids),
     )
 
 
@@ -134,6 +147,15 @@ class LatamSiteClient:
 
     def decode_deck(self, deck_hash: str) -> DeckList:
         return parse_deck_hash_detail(self._get("/web/DeckBuilder/deckHashDetail", {"hash": deck_hash}))
+
+    def fetch_card_image(self, image_hash: str) -> bytes:
+        """A card's image (PNG, 530x687), by its art hash or its evolved art hash."""
+        try:
+            response = self._http.get(f"{SITE_URL}/uploads/card_image/es419/card/{image_hash}.png")
+            response.raise_for_status()
+            return response.content
+        except httpx2.HTTPError as error:
+            raise LatamUnavailable(f"card image {image_hash}: {error}") from error
 
     def _get(self, path: str, params: dict[str, Any]) -> dict[str, Any]:
         try:

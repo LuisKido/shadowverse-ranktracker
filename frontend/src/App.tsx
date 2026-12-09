@@ -3,7 +3,9 @@ import { useEffect, useState } from "react";
 import type { ApiClient } from "./api";
 import { CatalogPanel } from "./CatalogPanel";
 import { DecksPanel } from "./DecksPanel";
+import { HistoryPanel } from "./HistoryPanel";
 import { MatchScreen } from "./MatchScreen";
+import { StatsPanel } from "./StatsPanel";
 
 type BackendStatus = "checking" | "connected" | "unreachable";
 
@@ -15,6 +17,8 @@ const STATUS_TEXT: Record<BackendStatus, string> = {
 
 const SCREENS = [
   { id: "match", label: "Partida" },
+  { id: "history", label: "Historial" },
+  { id: "stats", label: "Estadísticas" },
   { id: "decks", label: "Mazos" },
   { id: "catalog", label: "Catálogo" },
 ] as const;
@@ -54,6 +58,8 @@ export function App({ api }: { api: ApiClient }) {
       </header>
 
       {screen === "match" && <MatchScreen api={api} />}
+      {screen === "history" && <HistoryPanel api={api} />}
+      {screen === "stats" && <StatsPanel api={api} />}
       {screen === "decks" && <DecksPanel api={api} />}
       {screen === "catalog" && <CatalogPanel api={api} />}
     </main>

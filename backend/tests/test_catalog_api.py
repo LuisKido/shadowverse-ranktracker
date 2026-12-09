@@ -58,7 +58,22 @@ def test_search_results_describe_each_card(client):
         "is_token": True,
         "is_include_rotation": False,
         "card_image_hash": "29363ee5f306471a917b84d1563823c6",
+        "evo_card_image_hash": None,
+        "skill_text": "Restaura 1 de defensa a tu líder.",
+        "related_card_ids": [],
+        "has_fusion": False,
     }
+
+
+def test_search_results_tell_the_effect_text_the_cards_generated_and_fusion(client):
+    client.post("/api/catalog/sync")
+
+    [cannon] = client.get("/api/cards", params={"q": "cañon antiguo"}).json()
+    [gear] = client.get("/api/cards", params={"q": "engranaje de ambicion"}).json()
+
+    assert cannon["skill_text"].startswith("<b><color=Keyword>Aparición</color></b>: Agrega un")
+    assert cannon["related_card_ids"][0] == 90071210
+    assert (cannon["has_fusion"], gear["has_fusion"]) == (False, True)
 
 
 def test_search_filters_by_class_where_zero_means_neutral(client):

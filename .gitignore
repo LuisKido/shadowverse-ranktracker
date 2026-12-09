@@ -22,3 +22,6 @@ Thumbs.db
 
 # Phase 2 samples: match recordings and screenshots (large, personal)
 samples/
+
+# Card art downloaded from the LatAm site (python -m ranktracker.vision.art)
+backend/card_art/

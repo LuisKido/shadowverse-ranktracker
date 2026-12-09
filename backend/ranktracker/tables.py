@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime
 
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, MetaData, String, Table, UniqueConstraint
+from sqlalchemy import JSON, Boolean, Column, DateTime, ForeignKey, Integer, MetaData, String, Table, UniqueConstraint, false
 from sqlalchemy.types import TypeDecorator
 
 
@@ -42,6 +42,9 @@ cards = Table(
     Column("is_token", Boolean, nullable=False),
     Column("is_include_rotation", Boolean, nullable=False),
     Column("card_image_hash", String, nullable=False),
+    Column("evo_card_image_hash", String, nullable=True),
+    Column("skill_text", String, nullable=False, server_default=""),
+    Column("related_card_ids", JSON, nullable=False, server_default="[]"),
 )
 
 catalog_syncs = Table(
@@ -94,6 +97,7 @@ matches = Table(
     Column("note", String, nullable=False),
     Column("started_at", UtcDateTime, nullable=False),
     Column("closed_at", UtcDateTime, nullable=True),
+    Column("detected", Boolean, nullable=False, server_default=false()),  # recorded by the screen detector
 )
 
 match_events = Table(
@@ -103,9 +107,10 @@ match_events = Table(
     Column("match_id", Integer, ForeignKey("matches.id"), nullable=False, index=True),
     Column("player", String, nullable=False),  # "me" | "opponent"
     Column("turn_number", Integer, nullable=False),  # per player
-    Column("kind", String, nullable=False),  # "card_play" | "evolve" | "super_evolve"
+    Column("kind", String, nullable=False),  # "card_play" | "evolve" | "super_evolve" | "card_added" | "opponent_card_added"
     Column("card_id", Integer, ForeignKey("cards.card_id"), nullable=False),
     Column("recorded_at", UtcDateTime, nullable=False),
+    Column("fusion", String, nullable=True),  # a card with Fusion seen enlarged: ranktracker.fusion
 )
 
 mulligan_cards = Table(
@@ -127,4 +132,11 @@ opponent_tags = Table(
     Column("tag", String, nullable=False),
     Column("tag_key", String, nullable=False),  # casefolded, for comparing
     UniqueConstraint("match_id", "tag_key"),
+)
+
+preferences = Table(
+    "preferences",
+    metadata,
+    Column("key", String, primary_key=True),
+    Column("value", String, nullable=False),
 )

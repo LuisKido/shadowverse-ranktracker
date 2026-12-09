@@ -1,4 +1,4 @@
-import type { ApiClient, Card, Deck, Match, MatchClosing, MulliganInput, RecordedEvent, Turn, TurnOrder } from "../api";
+import type { ApiClient, Card, Deck, Match, LiveBoard, LiveMulligan, MatchClosing, MulliganInput, RecordedEvent, Turn, TurnOrder } from "../api";
 import { fakeApiClient } from "./fakeApiClient";
 import { dragoncraftCards, dragoncraftTokens, neutralCards, swordcraftPreview, swordcraftTokens } from "./fixtures";
 
@@ -13,6 +13,7 @@ export const swordcraftDeck: Deck = {
     created_at: "2026-10-20T12:00:00Z",
     cards: swordcraftPreview.cards,
   },
+  match_count: 0,
 };
 
 function turnAt(turnOrder: TurnOrder, turnIndex: number): Turn {
@@ -57,6 +58,8 @@ export function fakeMatchServer(options: { lastUsedDeckListId?: number | null; o
   let nextEventId = 1;
   const closings: MatchClosing[] = [];
   const mulligans: MulliganInput[] = [];
+  let live: LiveMulligan | null = null;
+  let board: LiveBoard | null = null;
 
   function withTurn(match: Match): Match {
     return {
@@ -85,7 +88,10 @@ export function fakeMatchServer(options: { lastUsedDeckListId?: number | null; o
           (query.is_token === undefined || card.is_token === query.is_token) &&
           (!query.class_id?.length || query.class_id.includes(card.class_id)),
       ),
+    getLiveMulligan: async () => live,
+    getLiveBoard: async () => board,
     startMatch: async (deckListId, turnOrder) => {
+      live = null;
       turnIndex = 0;
       current = withTurn({
         id: 11,
@@ -105,11 +111,13 @@ export function fakeMatchServer(options: { lastUsedDeckListId?: number | null; o
         events: [],
         mulligan: null,
         opponent_tags: [],
+        detected: false,
       });
       return current;
     },
-    recordEvent: async (_matchId, cardId, kind = "card_play"): Promise<RecordedEvent> => {
+    recordEvent: async (_matchId, cardId, kind = "card_play", turn?: Turn): Promise<RecordedEvent> => {
       const match = requireCurrent();
+      const target = turn ?? match.current_turn;
       const card = cardNames.get(cardId);
       if (!card) throw new Error(`fakeMatchServer: unknown card ${cardId}`);
       current = {
@@ -118,8 +126,8 @@ export function fakeMatchServer(options: { lastUsedDeckListId?: number | null; o
           ...match.events,
           {
             id: nextEventId++,
-            player: match.current_turn.player,
-            turn_number: match.current_turn.number,
+            player: target.player,
+            turn_number: target.number,
             kind,
             card_id: cardId,
             card_name: card.name,
@@ -158,6 +166,11 @@ export function fakeMatchServer(options: { lastUsedDeckListId?: number | null; o
       current = withTurn(requireCurrent());
       return current;
     },
+    removeEvent: async (_matchId, eventId) => {
+      const match = requireCurrent();
+      current = { ...match, events: match.events.filter((event) => event.id !== eventId) };
+      return current;
+    },
     undoLastEvent: async () => {
       const match = requireCurrent();
       current = { ...match, events: match.events.slice(0, -1) };
@@ -177,6 +190,24 @@ export function fakeMatchServer(options: { lastUsedDeckListId?: number | null; o
 
   return {
     api,
+    /** What the screen detector does through the API: start a detected match. */
+    /** What the app computes for the match in progress, with the field live reads. */
+    liveBoard(next: LiveBoard | null) {
+      board = next;
+    },
+    /** What live does through the API while the mulligan is chosen: show the cards dealt. */
+    detectorDeals(names: string[]) {
+      live = {
+        deck_list_id: 7,
+        deck_id: 3,
+        deck_name: swordcraftDeck.name,
+        cards: names.map((name, index) => ({ card_id: index + 1, base_card_id: index + 1, name, cost: 2, first: null, second: null })),
+      };
+    },
+    async detectorStarts(turnOrder: TurnOrder) {
+      await api.startMatch(7, turnOrder);
+      current = { ...requireCurrent(), detected: true };
+    },
     closings,
     mulligans,
     get current() {

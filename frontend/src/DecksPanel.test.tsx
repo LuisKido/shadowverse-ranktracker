@@ -15,6 +15,7 @@ function deckFrom(preview: DeckListPreview, name: string): Deck {
     name,
     class_id: preview.class_id,
     current_list: { id: 1, deck_hash: preview.deck_hash, battle_format: 2, created_at: "2026-10-22T15:30:00Z", cards: preview.cards },
+    match_count: 0,
   };
 }
 
@@ -66,5 +67,61 @@ describe("DecksPanel", () => {
     await userEvent.click(screen.getByRole("button", { name: "Ver Lista" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("El link no corresponde a un mazo válido de 40 Cartas.");
+  });
+});
+
+describe("Deleting a deck", () => {
+  function withDecks(initial: Deck[], deleteDeck?: (deckId: number) => Promise<void>) {
+    let decks = initial;
+    const deleted: number[] = [];
+    const api = fakeApiClient({
+      listDecks: async () => decks,
+      deleteDeck:
+        deleteDeck ??
+        (async (deckId) => {
+          deleted.push(deckId);
+          decks = decks.filter((deck) => deck.id !== deckId);
+        }),
+    });
+    return { api, deleted };
+  }
+
+  const played = { ...deckFrom(swordcraftPreview, "Prueba Sword"), match_count: 2 };
+
+  it("asks first, saying how many matches go with it, then deletes it", async () => {
+    const { api, deleted } = withDecks([played]);
+    let changed = 0;
+    render(<DecksPanel api={api} onDecksChanged={() => changed++} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Borrar Prueba Sword" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("¿Borrar Prueba Sword y sus 2 Partidas? No se puede deshacer.");
+    await userEvent.click(screen.getByRole("button", { name: "Sí, borrar" }));
+
+    expect(deleted).toEqual([1]);
+    expect(within(screen.getByRole("list", { name: "Mis Mazos" })).queryByText("Prueba Sword")).not.toBeInTheDocument();
+    expect(changed).toBe(1);
+  });
+
+  it("keeps the deck when the deletion is cancelled", async () => {
+    const { api, deleted } = withDecks([played]);
+    render(<DecksPanel api={api} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Borrar Prueba Sword" }));
+    await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+
+    expect(deleted).toEqual([]);
+    expect(within(screen.getByRole("list", { name: "Mis Mazos" })).getByText("Prueba Sword")).toBeInTheDocument();
+  });
+
+  it("explains why a deck in use cannot be deleted", async () => {
+    const { api } = withDecks([played], async () => {
+      throw new ApiError("deck_in_use", "Hay una Partida en curso con este Mazo: ciérrala antes de borrarlo.");
+    });
+    render(<DecksPanel api={api} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Borrar Prueba Sword" }));
+    await userEvent.click(screen.getByRole("button", { name: "Sí, borrar" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Hay una Partida en curso con este Mazo");
   });
 });

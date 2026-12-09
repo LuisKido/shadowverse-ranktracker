@@ -1,0 +1,313 @@
+import type { LiveBoard, LiveBoardFollower, MyCardOnTurn, VersusDeck } from "./api";
+import { className } from "./classes";
+import { percent } from "./labels";
+
+/** Fewer matches against the class than this: the opponent's plays are a small sample. */
+const FEW_MATCHES = 10;
+/** A field older than this is shown with its age: live may have stopped. */
+const STALE_SECONDS = 10;
+
+const ARROW = { above: "▲", below: "▼" } as const;
+
+/**
+ * The coach's board during a detected match (ticket 12 of phase 2): both leaders and the
+ * field as live reads them ("?" where a number was not read, never a guess), what this
+ * opponent tends to play on their next turn in my history, and my cards whose play on my
+ * turn goes notably with winning or losing. It informs; the game is played in the game.
+ */
+export function LiveBoardPanel({ board }: { board: LiveBoard }) {
+  return (
+    <div className="live-board">
+      <FieldPanel board={board} />
+      <div className="live-board-columns">
+        <OpponentPanel board={board} />
+        <MinePanel board={board} />
+      </div>
+      <DeckPanel board={board} />
+    </div>
+  );
+}
+
+function leader(value: number | null): string {
+  return value === null ? "?" : String(value);
+}
+
+function FieldPanel({ board }: { board: LiveBoard }) {
+  const { field } = board;
+  return (
+    <section className="panel live-field" aria-labelledby="live-leaders-title">
+      <h3 id="live-leaders-title" className="visually-hidden">
+        Líderes
+      </h3>
+      {field === null ? (
+        <p className="muted">Todavía no llegó el campo: aparece cuando la detección lee el primer Turno (con --campo).</p>
+      ) : (
+        <>
+          <div className="live-sides">
+            <Side
+              side="theirs"
+              title="Rival"
+              leaderLabel="Líder del Rival"
+              leaderValue={field.opponent_leader}
+              rowLabel="Campo del Rival"
+              followers={field.opponent}
+            />
+            <Side side="mine" title="Tú" leaderLabel="Tu líder" leaderValue={field.my_leader} rowLabel="Tu campo" followers={field.me} />
+          </div>
+          {field.age_seconds > STALE_SECONDS && (
+            <p className="muted live-stale">Campo de hace {Math.round(field.age_seconds)} s: ¿sigue corriendo la detección?</p>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+type SideProps = {
+  side: "theirs" | "mine";
+  title: string;
+  leaderLabel: string;
+  leaderValue: number | null;
+  rowLabel: string;
+  followers: LiveBoardFollower[];
+};
+
+/** One side of the board: its leader, and below it its followers. */
+function Side({ side, title, leaderLabel, leaderValue, rowLabel, followers }: SideProps) {
+  return (
+    <div role="group" aria-label={title} className={`live-side-column is-${side}`}>
+      <p className={`live-leader is-${side}`} aria-label={`${leaderLabel}: ${leaderValue === null ? "sin leer" : leaderValue}`}>
+        <span className="muted">{title}</span>
+        <strong>{leader(leaderValue)}</strong>
+      </p>
+      <Row label={rowLabel} side={side} followers={followers} />
+    </div>
+  );
+}
+
+function Row({ label, side, followers }: { label: string; side: "theirs" | "mine"; followers: LiveBoardFollower[] }) {
+  if (followers.length === 0) {
+    return (
+      <p className="live-row-empty muted" aria-label={label}>
+        Sin Seguidores
+      </p>
+    );
+  }
+  return (
+    <ul className={`live-row is-${side}`} aria-label={label}>
+      {followers.map((follower, index) => (
+        <li key={index} className="live-follower">
+          <span className="live-follower-name">{follower.name ?? "Seguidor"}</span>{" "}
+          <span className="live-follower-stats">
+            {leader(follower.attack)}/{leader(follower.defense)}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Arrow({ versus }: { versus: VersusDeck | null }) {
+  if (!versus || !versus.notable || (versus.vs_deck !== "above" && versus.vs_deck !== "below")) return null;
+  return <span className={`vs-deck is-${versus.vs_deck}`}>{ARROW[versus.vs_deck]}</span>;
+}
+
+function OpponentPanel({ board }: { board: LiveBoard }) {
+  const { opponent } = board;
+  const title = `El Rival en su Turno ${opponent.turn_number}`;
+  const known = opponent.opponent_class_id !== null;
+  return (
+    <section className="panel live-opponent" aria-label={title}>
+      <h3>{title}</h3>
+      {!known ? (
+        <p className="muted">Esperando la primera Carta del Rival para saber su Clase.</p>
+      ) : (
+        <>
+          <p className="muted">
+            {className(opponent.opponent_class_id!)}
+            {opponent.tag && ` · ${opponent.tag}`} · {opponent.matches.n} Partidas
+            {opponent.matches.n > 0 && opponent.matches.n < FEW_MATCHES && <span className="badge is-small">Pocos datos</span>}
+          </p>
+          {opponent.matches.n === 0 ? (
+            <p className="muted">Todavía no tienes Partidas contra esta Clase.</p>
+          ) : opponent.plays.length === 0 ? (
+            <p className="muted">En tus Partidas, el Rival no jugó nada registrado en su Turno {opponent.turn_number}.</p>
+          ) : (
+            <ul className="live-list">
+              {opponent.plays.map((play) => {
+                const label =
+                  `${play.name}: la jugó en su Turno ${opponent.turn_number} en ${play.seen_on_turn} de ${opponent.matches.n} Partidas; ` +
+                  `tu winrate entonces ${play.winrate.winrate === null ? "sin datos" : percent(play.winrate.winrate)}`;
+                return (
+                  <li key={play.base_card_id} title={label} className={play.played_this_match ? "is-played" : undefined}>
+                    <span className="card-cost">{play.cost}</span>
+                    <span className="live-list-name">
+                      <Arrow versus={play.versus} /> {play.name}
+                      {play.played_this_match && <span className="badge is-small">Ya la jugó</span>}
+                    </span>
+                    <span className="live-list-number">
+                      <strong>{percent(play.share)}</strong>
+                      <span className="muted cell-sample">
+                        {play.seen_on_turn} de {opponent.matches.n}
+                      </span>
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+/** What to do with a card of mine this turn, in a word or two. */
+const PLAY_VERDICT: Record<MyCardOnTurn["suggestion"], string> = {
+  play: "Juégala",
+  hold: "Mejor guárdala",
+  lean_play: "Juégala",
+  lean_hold: "Mejor guárdala",
+  no_difference: "Da igual",
+  few_data: "Sin datos claros",
+};
+const PLAY_CONFIDENCE: Record<MyCardOnTurn["suggestion"], string> = {
+  play: "Diferencia notable",
+  hold: "Diferencia notable",
+  lean_play: "Pocas Partidas: es una tendencia",
+  lean_hold: "Pocas Partidas: es una tendencia",
+  no_difference: "Ganas lo mismo",
+  few_data: "Pocas Partidas: decide tú",
+};
+
+/**
+ * My hand on my turn: what I know I hold (the hand after the mulligan, plus the cards
+ * added to it, minus the ones played: ordinary draws are not detected yet), and the rest
+ * of my list I can pay this turn, which I may have drawn. Each card says whether playing
+ * it on this turn went with winning, against my winrate with decks that carry it.
+ */
+function MinePanel({ board }: { board: LiveBoard }) {
+  const { mine } = board;
+  const turn = mine.turn_number;
+  const title = `Tu mano en tu Turno ${turn}`;
+  return (
+    <section className="panel live-mine" aria-label={title}>
+      <h3>
+        {title}{" "}
+        <span className="muted">
+          · {mine.extra_play_point ? `${mine.play_points - 1} PP + 1 extra` : `${mine.play_points} PP`}
+        </span>
+      </h3>
+      <h4 className="live-subtitle">Sabes que tienes</h4>
+      {!mine.mulligan_known && (
+        <p className="muted">Sin Mulligan registrado: solo ves las Cartas que te llegaron por efectos. Regístralo para ver tu mano.</p>
+      )}
+      {mine.hand.length === 0 ? (
+        <p className="muted">No sabes de ninguna Carta en tu mano.</p>
+      ) : (
+        <ul className="live-list live-hand" aria-label="Sabes que tienes">
+          {mine.hand.map((card) => (
+            <MyCard key={card.base_card_id} card={card} turn={turn} />
+          ))}
+        </ul>
+      )}
+      {mine.deck.unknown_in_hand > 0 && (
+        <p className="live-unknown">
+          {mine.deck.unknown_in_hand === 1
+            ? "Y 1 Carta que robaste y no sabes cuál."
+            : `Y ${mine.deck.unknown_in_hand} Cartas que robaste y no sabes cuáles.`}
+        </p>
+      )}
+      <p className="muted live-note">Tus robos normales todavía no se detectan: lo que robaste puede estar abajo.</p>
+      {mine.playable.length > 0 && (
+        <>
+          <h4 className="live-subtitle">Puede que la hayas robado</h4>
+          <ul className="live-list live-drawn" aria-label="Puede que la hayas robado">
+            {mine.playable.map((card) => (
+              <MyCard key={card.base_card_id} card={card} turn={turn} compact />
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
+  );
+}
+
+function MyCard({ card, turn, compact = false }: { card: MyCardOnTurn; turn: number; compact?: boolean }) {
+  const onTurn = card.on_turn;
+  const numbers =
+    onTurn === null || onTurn.winrate === null
+      ? `Nunca la jugaste en tu Turno ${turn}`
+      : `Jugada en tu Turno ${turn} ganaste ${onTurn.wins} de ${onTurn.n} (${percent(onTurn.winrate)})` +
+        (card.deck?.winrate != null ? ` · Normalmente ${percent(card.deck.winrate)}` : "");
+  return (
+    <li className={`live-my-card is-${card.suggestion.replace("_", "-")}${compact ? " is-compact" : ""}`} title={numbers}>
+      <span className="card-cost">{card.cost}</span>
+      <span className="live-list-name">
+        {card.name}
+        {!compact && card.copies > 1 && ` ×${card.copies}`}
+        <span className="muted cell-sample">{numbers}</span>
+      </span>
+      <span className="live-verdict">
+        <strong>{PLAY_VERDICT[card.suggestion]}</strong>
+        <span className="muted cell-sample">{PLAY_CONFIDENCE[card.suggestion]}</span>
+      </span>
+    </li>
+  );
+}
+
+/**
+ * My deck as far as the record shows (ticket 13 of phase 2): the copies not seen,
+ * by cost, each with the chance of drawing one next, with the cost I can pay this turn
+ * highlighted. Draws by effects are only noticed when what they drew is played, so the
+ * numbers are approximate; plays beyond a card's copies are named and not counted.
+ */
+function DeckPanel({ board }: { board: LiveBoard }) {
+  const { deck } = board.mine;
+  const thisTurn = board.mine.play_points - (board.mine.extra_play_point ? 1 : 0);
+  const costs = [...new Set(deck.cards.map((card) => card.cost))].sort((a, b) => a - b);
+  return (
+    <section className="panel live-deck" aria-labelledby="live-deck-title">
+      <h3 id="live-deck-title">Tu Mazo</h3>
+      <p className="muted">
+        {deck.in_deck} Cartas en el Mazo · {deck.unknown_in_hand} {deck.unknown_in_hand === 1 ? "desconocida" : "desconocidas"} en tu mano
+        · {deck.draws} {deck.draws === 1 ? "robo" : "robos"}
+        {deck.effect_draws > 0 && ` + ${deck.effect_draws} ${deck.effect_draws === 1 ? "robo" : "robos"} por efectos`}. Aproximado: los
+        robos por efectos solo se notan cuando juegas lo que robaste.
+      </p>
+      {deck.without_effects.length > 0 && (
+        <p className="muted live-note" title={deck.without_effects.join(", ")}>
+          {deck.without_effects.length} {deck.without_effects.length === 1 ? "Carta" : "Cartas"} de tu Lista sin datos de efectos: lo que
+          roban solo se nota cuando juegas lo robado.
+        </p>
+      )}
+      {deck.over_copies.length > 0 && (
+        <p className="notice warning">
+          {deck.over_copies.join(", ")} {deck.over_copies.length === 1 ? "aparece jugada" : "aparecen jugadas"} más veces que sus copias: las
+          de más no cuentan (puede ser una Fusión u otro efecto que la muestra en grande).
+        </p>
+      )}
+      <div className="live-deck-costs">
+        {costs.map((cost) => (
+          <div
+            key={cost}
+            role="group"
+            aria-label={`Coste ${cost}`}
+            className={`live-deck-cost${cost === thisTurn ? " is-this-turn" : ""}`}
+          >
+            <span className="card-cost">{cost}</span>
+            <ul>
+              {deck.cards
+                .filter((card) => card.cost === cost)
+                .map((card) => (
+                  <li key={card.base_card_id}>
+                    {card.name} ×{card.copies_left} · {card.draw_chance === null ? "—" : percent(card.draw_chance)}
+                  </li>
+                ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}

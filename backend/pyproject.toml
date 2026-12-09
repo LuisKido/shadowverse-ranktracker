@@ -19,6 +19,16 @@ vision = [
     "opencv-python-headless",
     "numpy",
     "av",
+    "rapidfuzz",
+    # Windows OCR (Windows.Media.Ocr) for card names
+    "winrt-runtime",
+    "winrt-Windows.Foundation",
+    "winrt-Windows.Foundation.Collections",
+    "winrt-Windows.Globalization",
+    "winrt-Windows.Graphics.Imaging",
+    "winrt-Windows.Media.Ocr",
+    "winrt-Windows.Storage.Streams",
+    "windows-capture>=2.0",
 ]
 
 [build-system]

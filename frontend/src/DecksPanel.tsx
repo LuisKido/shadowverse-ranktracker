@@ -7,6 +7,11 @@ function describeError(error: unknown): string {
   return error instanceof ApiError ? error.message : "Ocurrió un error inesperado.";
 }
 
+function deletionQuestion(deck: Deck): string {
+  const matches = deck.match_count === 1 ? "su Partida" : `sus ${deck.match_count} Partidas`;
+  return deck.match_count === 0 ? `¿Borrar ${deck.name}? No se puede deshacer.` : `¿Borrar ${deck.name} y ${matches}? No se puede deshacer.`;
+}
+
 function cardCount(preview: { cards: { copies: number }[] }): number {
   return preview.cards.reduce((total, entry) => total + entry.copies, 0);
 }
@@ -18,6 +23,7 @@ export function DecksPanel({ api, onDecksChanged }: { api: ApiClient; onDecksCha
   const [preview, setPreview] = useState<DeckListPreview | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<Deck | null>(null);
 
   useEffect(() => {
     api.listDecks().then(setDecks, (failure) => setError(describeError(failure)));
@@ -52,6 +58,15 @@ export function DecksPanel({ api, onDecksChanged }: { api: ApiClient; onDecksCha
     });
   }
 
+  function confirmDelete(deck: Deck) {
+    setDeleting(null);
+    run(async () => {
+      await api.deleteDeck(deck.id);
+      setDecks(await api.listDecks());
+      onDecksChanged?.();
+    });
+  }
+
   return (
     <section className="decks-screen">
       <h2 className="screen-title">Mazos</h2>
@@ -61,8 +76,24 @@ export function DecksPanel({ api, onDecksChanged }: { api: ApiClient; onDecksCha
           <li key={deck.id} className={`deck-card class-${classSlug(deck.class_id)}`}>
             <strong>{deck.name}</strong>
             <span className="muted">
-              {className(deck.class_id)} · {cardCount(deck.current_list)} Cartas
+              {className(deck.class_id)} · {cardCount(deck.current_list)} Cartas · {deck.match_count}{" "}
+              {deck.match_count === 1 ? "Partida" : "Partidas"}
             </span>
+            {deleting?.id === deck.id ? (
+              <div className="deck-delete-confirm">
+                <p role="alert">{deletionQuestion(deck)}</p>
+                <button type="button" className="button danger" disabled={busy} onClick={() => confirmDelete(deck)}>
+                  Sí, borrar
+                </button>
+                <button type="button" className="button ghost" onClick={() => setDeleting(null)}>
+                  Cancelar
+                </button>
+              </div>
+            ) : (
+              <button type="button" className="button ghost deck-delete" aria-label={`Borrar ${deck.name}`} disabled={busy} onClick={() => setDeleting(deck)}>
+                Borrar
+              </button>
+            )}
           </li>
         ))}
       </ul>

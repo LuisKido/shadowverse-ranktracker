@@ -1,0 +1,360 @@
+{
+  "10021110": {
+    "name": "Espadachín Veloz",
+    "effects": []
+  },
+  "10071120": {
+    "name": "Lancero Marioneta",
+    "effects": [
+      {
+        "generates": [
+          90071120
+        ],
+        "note": "Aparición: Agrega una Marioneta Perfilada a tu mano."
+      }
+    ]
+  },
+  "10072210": {
+    "name": "Teatro de Títeres",
+    "effects": [
+      {
+        "generates": [
+          90071110
+        ],
+        "note": "Aparición: Agrega una Marioneta a tu mano."
+      },
+      {
+        "generates": [
+          90071110
+        ],
+        "conditional": true,
+        "note": "Habilidad: Cuenta Regresiva (2) Al final de tu turno, agrega una Marioneta a tu mano."
+      }
+    ]
+  },
+  "10104110": {
+    "name": "Olivia, Ángel Oscuro Heroico",
+    "effects": [
+      {
+        "draws": 2,
+        "note": "Aparición: Roba 2 cartas. Restaura 2 de defensa a tu líder. Recupera 2 PJ."
+      }
+    ]
+  },
+  "10121150": {
+    "name": "Samurái sin Honor",
+    "effects": []
+  },
+  "10122120": {
+    "name": "Maga Luminosa",
+    "effects": []
+  },
+  "10122130": {
+    "name": "Lancera Luminosa",
+    "effects": []
+  },
+  "10123110": {
+    "name": "Jeno, Incursor del Levin",
+    "effects": []
+  },
+  "10123120": {
+    "name": "Valse, Francotirador Silencioso",
+    "effects": []
+  },
+  "10123130": {
+    "name": "Zirconia, Guardia Coronacero",
+    "effects": []
+  },
+  "10123140": {
+    "name": "Amalia, Paladina Aceroluz",
+    "effects": []
+  },
+  "10123310": {
+    "name": "Tentáculos Voraces",
+    "effects": []
+  },
+  "10124110": {
+    "name": "Albert, Sable de Levin",
+    "effects": []
+  },
+  "10124120": {
+    "name": "Amelia, Capitana Plateada",
+    "effects": [
+      {
+        "searches": [
+          {
+            "type": "follower"
+          },
+          {
+            "type": "follower"
+          }
+        ],
+        "note": "Aparición: Roba 2 combatientes Imperiales. Recupera 3 PJ."
+      }
+    ]
+  },
+  "10172120": {
+    "name": "Titiritero Enamorado",
+    "effects": [
+      {
+        "generates": [
+          90071110
+        ],
+        "note": "Aparición: Agrega una Marioneta a tu mano."
+      },
+      {
+        "generates": [
+          90071110
+        ],
+        "conditional": true,
+        "note": "Evolución: Se repiten los efectos de la habilidad Aparición de esta carta."
+      }
+    ]
+  },
+  "10173120": {
+    "name": "Sylvia, Ejecutora del Jardín",
+    "effects": [
+      {
+        "draws": 2,
+        "conditional": true,
+        "note": "Aparición: Selecciona un Modo para activar. 1. Roba 2 cartas. 2. Restaura 4 de defensa a tu líder."
+      }
+    ]
+  },
+  "10174110": {
+    "name": "Eudie, Doncella Renacida",
+    "effects": [
+      {
+        "draws": 1,
+        "note": "Aparición: Roba 1 carta."
+      }
+    ]
+  },
+  "10204110": {
+    "name": "Odin, Destino Crepuscular",
+    "effects": []
+  },
+  "10204120": {
+    "name": "Grimnir, Vendaval Celestial",
+    "effects": []
+  },
+  "10221110": {
+    "name": "Seria, Doncella Pistolera",
+    "effects": []
+  },
+  "10223110": {
+    "name": "Rosé, Caballera Princesa",
+    "effects": [
+      {
+        "searches": [
+          {
+            "type": "follower"
+          }
+        ],
+        "conditional": true,
+        "note": "Aumento (5): Roba un combatiente Imperial de 2 de costo o menos y fija su costo en 0."
+      }
+    ]
+  },
+  "10223120": {
+    "name": "Prim, Picnic de la Princesa",
+    "effects": [
+      {
+        "generates": [
+          90023110
+        ],
+        "note": "Aparición: Agrega una Nonia, Sirvienta Sigilosa a tu mano."
+      }
+    ]
+  },
+  "10224110": {
+    "name": "Gildaria, Anatema de la Paz",
+    "effects": []
+  },
+  "10224120": {
+    "name": "Yurius, Autoridad de Levin",
+    "effects": []
+  },
+  "10274110": {
+    "name": "Zwei, Corazón Sinfónico",
+    "effects": []
+  },
+  "10303110": {
+    "name": "La Tenaz",
+    "effects": []
+  },
+  "10303210": {
+    "name": "Losa de las Tribulaciones",
+    "effects": [
+      {
+        "banishes_duplicates": true,
+        "note": "Aparición: Destierra todos los duplicados de tu mazo."
+      },
+      {
+        "draws": 1,
+        "conditional": true,
+        "note": "Activación (1): Roba 1 carta."
+      }
+    ]
+  },
+  "10304120": {
+    "name": "Gilnelise, Manifiesto de la Voracidad",
+    "effects": [
+      {
+        "generates": [
+          90004330
+        ],
+        "conditional": true,
+        "note": "Aparición: Selecciona otro combatiente del campo y otórgale +2/-2. Si ambos jugadores tienen 10 PJ máximos, agrega una Dulce Voracidad a tu mano."
+      }
+    ]
+  },
+  "10321110": {
+    "name": "Devota de la Usurpación",
+    "effects": [
+      {
+        "generates": [
+          90021330
+        ],
+        "note": "Aparición: Agrega unas Botas Doradas a tu mano."
+      },
+      {
+        "generates": [
+          90021320
+        ],
+        "conditional": true,
+        "note": "Última Voluntad: Agrega un Cáliz Dorado a tu mano."
+      }
+    ]
+  },
+  "10322110": {
+    "name": "Suplicante de la Usurpación",
+    "effects": [
+      {
+        "generates": [
+          90021340
+        ],
+        "note": "Aparición: Agrega un Collar Dorado a tu mano."
+      },
+      {
+        "generates": [
+          90021310
+        ],
+        "conditional": true,
+        "note": "Última Voluntad: Agrega una Daga Dorada a tu mano."
+      }
+    ]
+  },
+  "10322210": {
+    "name": "Guarida de la Usurpación",
+    "effects": [
+      {
+        "generates": [
+          90021310,
+          90021340
+        ],
+        "conditional": true,
+        "note": "Activación: Destruye esta carta. Selecciona un Modo para activar. 1. Agrega una Daga Dorada y un Collar Dorado a tu mano. 2. Agrega un Cáliz Dorado y unas Botas Doradas a tu mano."
+      },
+      {
+        "generates": [
+          90021320,
+          90021330
+        ],
+        "conditional": true,
+        "note": "Activación: Destruye esta carta. Selecciona un Modo para activar. 1. Agrega una Daga Dorada y un Collar Dorado a tu mano. 2. Agrega un Cáliz Dorado y unas Botas Doradas a tu mano."
+      }
+    ]
+  },
+  "10323110": {
+    "name": "Congregante de la Usurpación",
+    "effects": [
+      {
+        "generates": [
+          90021320,
+          90021330
+        ],
+        "note": "Aparición: Agrega un Cáliz Dorado y unas Botas Doradas a tu mano."
+      }
+    ]
+  },
+  "10323310": {
+    "name": "Corte Retornante",
+    "effects": [
+      {
+        "generates": [
+          90021310
+        ],
+        "note": "Al jugarla: Inflige 2 de daño a un combatiente enemigo aleatorio. Agrega una Daga Dorada a tu mano. Si usaste Fusión en esta carta, roba 1 carta."
+      },
+      {
+        "draws": 1,
+        "conditional": true,
+        "note": "Al jugarla: Inflige 2 de daño a un combatiente enemigo aleatorio. Agrega una Daga Dorada a tu mano. Si usaste Fusión en esta carta, roba 1 carta."
+      }
+    ]
+  },
+  "10324110": {
+    "name": "Sinciro, Heredero de la Usurpación",
+    "effects": []
+  },
+  "10324120": {
+    "name": "Octrice, Manifiesto del Vacío",
+    "effects": [
+      {
+        "generates": [
+          90021310,
+          90021340
+        ],
+        "conditional": true,
+        "note": "Evolución: Agrega una Daga Dorada y un Collar Dorado a tu mano."
+      }
+    ]
+  },
+  "10371110": {
+    "name": "Devoto de la Destrucción",
+    "effects": []
+  },
+  "10372110": {
+    "name": "Suplicante de la Destrucción",
+    "effects": []
+  },
+  "10372210": {
+    "name": "Páramo de la Destrucción",
+    "effects": [
+      {
+        "draws": 2,
+        "conditional": true,
+        "note": "Aparición: Selecciona otra carta aliada del campo. Destruye la carta seleccionada y roba 2 cartas."
+      },
+      {
+        "draws": 1,
+        "conditional": true,
+        "note": "Última Voluntad: Roba 1 carta."
+      }
+    ]
+  },
+  "10373110": {
+    "name": "Congregante de la Destrucción",
+    "effects": []
+  },
+  "10373310": {
+    "name": "Soprano Devastadora",
+    "effects": []
+  },
+  "10374110": {
+    "name": "Axia, Heredera de la Destrucción",
+    "effects": []
+  },
+  "10374120": {
+    "name": "Lishenna, Manifiesto de la Melodía",
+    "effects": [
+      {
+        "generates": [
+          90074310
+        ],
+        "note": "Aparición: Agrega un Solo de la Armonía a tu mano."
+      }
+    ]
+  }
+}

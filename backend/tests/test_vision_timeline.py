@@ -8,6 +8,8 @@ from ranktracker.vision.timeline import DetectedTurn, build_matches
 MULLIGAN = ScreenState.MULLIGAN
 MINE = ScreenState.MY_TURN
 THEIRS = ScreenState.OPPONENT_TURN
+MY_BANNER = ScreenState.MY_TURN_START
+THEIR_BANNER = ScreenState.OPPONENT_TURN_START
 WIN = ScreenState.VICTORY
 LOSS = ScreenState.DEFEAT
 UNKNOWN = ScreenState.UNKNOWN
@@ -110,3 +112,38 @@ def test_turns_long_after_the_last_turn_start_a_new_incomplete_match():
 
     assert (first.result, first.end) == (None, 2.0)
     assert (second.complete, second.start, second.result) == (False, 100.0, "win")
+
+
+def test_a_turn_banner_starts_the_turn_even_if_the_button_still_shows_the_previous_one():
+    """The button changes 2-3 s after the banner; meanwhile it still shows the old turn."""
+    states = timeline(MULLIGAN, THEIRS, THEIRS, MY_BANNER, THEIRS, THEIRS, MINE, MINE, WIN, step=1.0)
+
+    (match,) = build_matches(states)
+
+    assert match.turns == [
+        DetectedTurn(player="opponent", number=1, start=1.0),
+        DetectedTurn(player="me", number=1, start=3.0),
+    ]
+
+
+def test_the_button_is_trusted_again_once_the_banner_lag_is_over():
+    """If a banner is missed, the button alone still changes turns."""
+    states = timeline(MULLIGAN, MY_BANNER, MINE, start=0.0) + timeline(THEIRS, WIN, start=20.0)
+
+    (match,) = build_matches(states)
+
+    assert [(t.player, t.start) for t in match.turns] == [("me", 1.0), ("opponent", 20.0)]
+
+
+def test_a_banner_of_the_other_player_always_starts_a_new_turn():
+    states = timeline(MULLIGAN, MY_BANNER, THEIR_BANNER, THEIRS, WIN, step=0.5)
+
+    (match,) = build_matches(states)
+
+    assert [(t.player, t.start) for t in match.turns] == [("me", 0.5), ("opponent", 1.0)]
+
+
+def test_a_banner_during_its_own_turn_does_not_split_it():
+    (match,) = build_matches(timeline(MULLIGAN, MY_BANNER, MINE, MY_BANNER, MINE, THEIR_BANNER, WIN))
+
+    assert [(t.player, t.number) for t in match.turns] == [("me", 1), ("opponent", 1)]

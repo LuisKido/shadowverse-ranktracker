@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest";
 
 import type { TurnOrder } from "./api";
 import { MatchScreen } from "./MatchScreen";
-import { fakeMatchServer } from "./test/fakeMatchServer";
+import { fakeApiClient } from "./test/fakeApiClient";
+import { fakeMatchServer, swordcraftDeck } from "./test/fakeMatchServer";
 
 describe("MatchScreen: starting a match", () => {
   it("preselects the last used list and starts with the chosen turn order", async () => {
@@ -19,6 +20,24 @@ describe("MatchScreen: starting a match", () => {
     expect(await screen.findByRole("heading", { name: "Turno del Rival 1" })).toBeInTheDocument();
     expect(server.current?.turn_order).toBe("second");
     expect(server.current?.deck_list.id).toBe(7);
+  });
+
+  it("remembers the list I choose, so the detector records the next match with it", async () => {
+    const other = { ...swordcraftDeck, id: 4, name: "Imperial", current_list: { ...swordcraftDeck.current_list, id: 9 } };
+    const chosen: number[] = [];
+    const api = fakeApiClient({
+      listDecks: async () => [swordcraftDeck, other],
+      getMatchDefaults: async () => ({ deck_list_id: 7, mode: "ranked", format: "rotation" }),
+      chooseDeckList: async (deckListId) => {
+        chosen.push(deckListId);
+        return { deck_list_id: deckListId, mode: "ranked", format: "rotation" };
+      },
+    });
+    render(<MatchScreen api={api} />);
+
+    await userEvent.selectOptions(await screen.findByLabelText("Lista"), "9");
+
+    expect(chosen).toEqual([9]);
   });
 
   it("makes me choose the turn order instead of assuming one", async () => {
@@ -299,5 +318,102 @@ describe("MatchScreen: cards outside my list", () => {
     await userEvent.keyboard("cria de dragon");
 
     expect(within(await screen.findByRole("group", { name: "Otras Cartas" })).getByRole("option", { name: /Cría de Dragón de Fuego/ })).toBeInTheDocument();
+  });
+});
+
+describe("MatchScreen: a match the detector is recording", () => {
+  const PHILDAU = 10103110;
+  const POLL_MS = 20;
+
+  it("shows the match the detector starts, marked as detected, without reloading", async () => {
+    const server = fakeMatchServer({ lastUsedDeckListId: 7 });
+    render(<MatchScreen api={server.api} pollMs={POLL_MS} />);
+    await screen.findByRole("button", { name: "Empezar Partida" });
+
+    await server.detectorStarts("first");
+    await server.api.recordEvent(11, PHILDAU);
+
+    expect(await screen.findByRole("heading", { name: "Tu Turno 1" })).toBeInTheDocument();
+    expect(screen.getByText("Detectada")).toBeInTheDocument();
+  });
+
+  it("follows the turns the detector advances", async () => {
+    const server = fakeMatchServer();
+    await server.detectorStarts("first");
+    await server.api.recordEvent(11, PHILDAU);
+    render(<MatchScreen api={server.api} pollMs={POLL_MS} />);
+    await screen.findByRole("heading", { name: "Tu Turno 1" });
+
+    await server.api.nextTurn(11);
+
+    expect(await screen.findByRole("heading", { name: "Turno del Rival 1" })).toBeInTheDocument();
+  });
+
+  it("goes back to the start screen when the detector closes the match", async () => {
+    const server = fakeMatchServer({ lastUsedDeckListId: 7 });
+    await server.detectorStarts("first");
+    await server.api.recordEvent(11, PHILDAU);
+    render(<MatchScreen api={server.api} pollMs={POLL_MS} />);
+    await screen.findByRole("heading", { name: "Tu Turno 1" });
+
+    await server.api.closeMatch(11, { result: "win", concession: false, record_status: "complete" });
+
+    expect(await screen.findByRole("button", { name: "Empezar Partida" })).toBeInTheDocument();
+  });
+
+  it("shows the live board of the detected match", async () => {
+    const server = fakeMatchServer({ lastUsedDeckListId: 7 });
+    await server.detectorStarts("first");
+    render(<MatchScreen api={server.api} pollMs={POLL_MS} />);
+    await screen.findByRole("heading", { name: "Tu Turno 1" });
+
+    server.liveBoard({
+      match_id: 11,
+      field: { opponent_leader: 20, my_leader: 20, opponent: [], me: [], age_seconds: 0 },
+      opponent: { opponent_class_id: null, tag: null, turn_number: 1, matches: { n: 0, wins: 0, winrate: null, ci_low: null, ci_high: null, small_sample: true }, plays: [] },
+      mine: { turn_number: 1, play_points: 1, extra_play_point: false, mulligan_known: false, hand: [], playable: [], deck: { total: 40, draws: 0, effect_draws: 0, in_deck: 36, unknown_in_hand: 0, over_copies: [], without_effects: [], cards: [] } },
+    });
+
+    const leaders = await screen.findByRole("region", { name: "Líderes" });
+    expect(within(leaders).getByLabelText("Líder del Rival: 20")).toBeInTheDocument();
+  });
+
+  it("does not mark a match recorded by hand as detected", async () => {
+    await recordingAs("first");
+
+    expect(screen.queryByText("Detectada")).not.toBeInTheDocument();
+  });
+});
+
+describe("MatchScreen: the mulligan the detector sees", () => {
+  const POLL_MS = 20;
+
+  it("says no match has been detected yet while waiting for one", async () => {
+    const server = fakeMatchServer({ lastUsedDeckListId: 7 });
+    render(<MatchScreen api={server.api} pollMs={POLL_MS} />);
+
+    const waiting = await screen.findByRole("status", { name: "Esperando Partida" });
+    expect(waiting).toHaveTextContent("Todavía no hay una Partida detectada");
+
+    await server.detectorStarts("first");
+
+    await waitFor(() => expect(screen.queryByRole("status", { name: "Esperando Partida" })).not.toBeInTheDocument());
+  });
+
+  it("shows the cards dealt with their statistics while choosing, until the match starts", async () => {
+    const server = fakeMatchServer({ lastUsedDeckListId: 7 });
+    render(<MatchScreen api={server.api} pollMs={POLL_MS} />);
+    await screen.findByRole("button", { name: "Empezar Partida" });
+
+    server.detectorDeals(["Phildau, Guardia Leonino", "Amalia, Paladina Aceroluz", "Cochera Real", "Zirconia, Guardia Coronacero"]);
+
+    const table = await screen.findByRole("table", { name: "Cartas repartidas" });
+    expect(within(table).getAllByRole("row")).toHaveLength(5);
+    // The detector starts the match: no form to start it by hand meanwhile.
+    expect(screen.queryByRole("button", { name: "Empezar Partida" })).not.toBeInTheDocument();
+
+    await server.detectorStarts("first");
+
+    await waitFor(() => expect(screen.queryByRole("table", { name: "Cartas repartidas" })).not.toBeInTheDocument());
   });
 });

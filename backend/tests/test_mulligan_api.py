@@ -94,11 +94,12 @@ def test_mulligan_cards_must_be_in_my_list(client, deck_list_id, opening_hand, r
     assert response.json()["code"] == "card_not_in_deck_list"
 
 
-def test_a_closed_match_rejects_the_mulligan(client, deck_list_id):
+def test_the_mulligan_of_a_closed_match_can_be_corrected(client, deck_list_id):
+    """The detector may have missed it, or recorded it with the wrong deck."""
     match = start_match(client, deck_list_id)
     client.post(f"/api/matches/{match['id']}/close", json={"result": "win", "opponent_class_id": 4})
 
     response = put_mulligan(client, match, [(PHILDAU, True), (AMALIA, True), (COCHERA, True), (LANCERA, True)], [])
 
-    assert response.status_code == 409
-    assert response.json()["code"] == "match_closed"
+    assert response.status_code == 200
+    assert len(response.json()["mulligan"]["opening_hand"]) == 4

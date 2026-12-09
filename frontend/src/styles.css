@@ -533,6 +533,17 @@ textarea:focus-visible {
   font-size: 0.85rem;
 }
 
+/* A match recorded by the screen detector (Phase 2). */
+.badge.detected {
+  margin-left: var(--space-2);
+  padding: 1px var(--space-2);
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  color: var(--accent-strong);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
 .turn-actions {
   display: flex;
   flex-wrap: wrap;
@@ -1070,4 +1081,766 @@ textarea:focus-visible {
 
 .chip.is-super_evolve .chip-kind {
   color: var(--super-evolve);
+}
+
+/* A card that reached my hand: not a play, so it reads quieter. */
+.chip.is-card_added,
+.chip.is-opponent_card_added {
+  border-style: dotted;
+  color: var(--text-muted);
+}
+
+.chip.is-card_added .chip-kind,
+.chip.is-opponent_card_added .chip-kind {
+  font-weight: 600;
+}
+
+/* Detected match (Phase 2): correcting the detector. */
+.detector-fix {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.detector-fix h3 {
+  margin: 0;
+}
+
+.detector-fix-fields {
+  display: grid;
+  grid-template-columns: minmax(160px, 1fr) 1fr 1fr;
+  align-items: end;
+  gap: var(--space-3);
+}
+
+.detector-fix-fields .segmented .choice span {
+  padding: var(--space-2);
+  font-size: 0.95rem;
+}
+
+.chip-remove {
+  margin-left: var(--space-1);
+  padding: 0 4px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 0.8rem;
+  line-height: 1;
+}
+
+.chip-remove:hover,
+.chip-remove:focus-visible {
+  background: var(--danger);
+  color: var(--text);
+}
+
+/* Deleting a deck. */
+.button.danger {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: #1d0605;
+}
+
+.deck-delete {
+  margin-top: var(--space-3);
+  padding: var(--space-1) var(--space-3);
+  font-size: 0.85rem;
+}
+
+.deck-delete-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  margin-top: var(--space-3);
+}
+
+.deck-delete-confirm p {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--danger);
+  font-size: 0.9rem;
+}
+
+/* ── History and statistics ────────────────────────────── */
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.data-table th,
+.data-table td {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.data-table thead th {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.data-table tbody tr:hover {
+  background: var(--surface-hover);
+}
+
+.data-table .numeric {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.button.compact {
+  padding: 2px var(--space-3);
+  font-size: 0.85rem;
+}
+
+.badge {
+  display: inline-block;
+  padding: 1px var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.badge.is-win {
+  border-color: var(--win);
+  color: var(--win);
+}
+
+.badge.is-loss {
+  border-color: var(--loss);
+  color: var(--loss);
+}
+
+.badge.is-live {
+  border-color: var(--accent);
+  color: var(--accent-strong);
+}
+
+.badge.is-small {
+  margin-left: var(--space-2);
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.history-detail {
+  display: grid;
+  grid-template-columns: minmax(240px, 1fr) 2fr;
+  gap: var(--space-4);
+  align-items: start;
+  margin: var(--space-4) 0;
+}
+
+.mulligan-cards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+
+.mulligan-cards .chip {
+  display: inline-flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.mulligan-cards .chip.is-returned {
+  border-style: dashed;
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+
+.mulligan-cards .chip-kind {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  text-decoration: none;
+}
+
+.stats-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  align-items: center;
+  margin-bottom: var(--space-4);
+}
+
+.stats-updated {
+  margin: 0 0 0 auto;
+  font-size: 0.8rem;
+}
+
+.stats-overall {
+  margin-bottom: var(--space-4);
+}
+
+.stats-hero {
+  margin: 0;
+  font-size: 2.6rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.stats-overall .interval-bar {
+  max-width: 420px;
+  margin-top: var(--space-3);
+}
+
+.stats-tables {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(440px, 1fr));
+  gap: var(--space-4);
+}
+
+.stats-tables .panel {
+  overflow-x: auto;
+}
+
+.stats-table th[scope="row"] {
+  font-weight: 600;
+  white-space: normal;
+}
+
+.stats-table th[scope="row"] .badge {
+  display: block;
+  width: fit-content;
+  margin: var(--space-1) 0 0;
+}
+
+.stats-table td:last-child {
+  width: 40%;
+  min-width: 110px;
+}
+
+/* Small samples stay readable but recede. */
+.stats-table tr.is-small-sample td {
+  color: var(--text-muted);
+}
+
+.stats-table tr.is-small-sample .interval-band,
+.stats-table tr.is-small-sample .interval-dot {
+  opacity: 0.45;
+}
+
+/* The winrate on a 0-100 % track: the 95 % interval as a band, the value as a dot, 50 % marked. */
+.interval-bar {
+  position: relative;
+  height: 14px;
+  margin-inline: 6px; /* room for the dot at 0 % and 100 % */
+  border-radius: 999px;
+  background: var(--surface-2);
+}
+
+.interval-even {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  left: 50%;
+  width: 1px;
+  background: var(--border-strong);
+}
+
+.interval-band {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+.interval-dot {
+  position: absolute;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: var(--accent-strong);
+  transform: translate(-50%, -50%);
+}
+
+@media (max-width: 760px) {
+  .history-detail {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Per-card statistics: a diverging heatmap around 50 % (blue above, orange below). */
+:root {
+  --heat-above: #3d7dff;
+  --heat-below: #e0702e; /* validated with dataviz: L band, CVD, contrast (dark) */
+}
+
+.card-stats-table th[scope="row"] {
+  font-weight: 600;
+}
+
+.card-cost {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-right: var(--space-1);
+  border-radius: 50%;
+  background: linear-gradient(var(--gem-top), var(--gem-bottom));
+  font-size: 0.75rem;
+  font-weight: 800;
+}
+
+.card-stats-table .cell-sample {
+  display: block;
+  font-size: 0.72rem;
+}
+
+.card-stats-table .turn-col {
+  text-align: center;
+}
+
+.turn-cell {
+  min-width: 58px;
+  border: 2px solid var(--surface);
+  border-radius: 6px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.turn-cell.is-empty {
+  background: transparent;
+}
+
+.card-stats-table .is-small-sample {
+  opacity: 0.5;
+}
+
+.stats-cards {
+  margin-top: var(--space-4);
+}
+
+/* Per card and mulligan: a winrate against the deck's; only notable differences get colour. */
+.card-stats-table .is-notable-above {
+  background: color-mix(in srgb, var(--heat-above) 35%, var(--surface-2));
+}
+
+.card-stats-table .is-notable-below {
+  background: color-mix(in srgb, var(--heat-below) 35%, var(--surface-2));
+}
+
+.card-stats-table .vs-deck {
+  font-size: 0.8em;
+}
+
+/* Live mulligan: the suggestion leads each side; keep and return get colour, the rest stays neutral. */
+.live-mulligan {
+  margin-bottom: 1rem;
+}
+
+.live-mulligan-table .live-side {
+  vertical-align: top;
+  white-space: normal;
+  min-width: 14rem;
+}
+
+.live-mulligan-table .live-side > * {
+  display: block;
+}
+
+.live-mulligan-table .verdict {
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.live-mulligan-table .confidence {
+  font-size: 0.75em;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  margin-bottom: 0.2rem;
+}
+
+.live-mulligan-table .is-keep {
+  background: color-mix(in srgb, var(--heat-above) 35%, var(--surface-2));
+}
+
+.live-mulligan-table .is-return {
+  background: color-mix(in srgb, var(--heat-below) 35%, var(--surface-2));
+}
+
+.live-mulligan-table .is-lean-keep {
+  background: color-mix(in srgb, var(--heat-above) 15%, var(--surface-2));
+}
+
+.live-mulligan-table .is-lean-return {
+  background: color-mix(in srgb, var(--heat-below) 15%, var(--surface-2));
+}
+
+.live-mulligan-table .is-few-data .verdict,
+.live-mulligan-table .is-empty .verdict,
+.live-mulligan-table .is-no-difference .verdict {
+  color: var(--text-muted);
+}
+
+.live-mulligan-summary {
+  margin: 1rem 0;
+}
+
+.live-mulligan-summary h3 {
+  margin: 0 0 0.5rem;
+}
+
+.live-mulligan-orders {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 1rem;
+}
+
+.live-mulligan-order {
+  padding: 0.75rem 1rem;
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+
+.live-mulligan-order h4 {
+  margin: 0 0 0.5rem;
+}
+
+.live-mulligan-order dl {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+}
+
+.live-mulligan-group {
+  display: grid;
+  grid-template-columns: 11rem 1fr;
+  gap: 0.5rem;
+}
+
+.live-mulligan-group dt {
+  font-weight: 700;
+}
+
+.live-mulligan-group dd {
+  margin: 0;
+}
+
+.live-mulligan-group.is-keep dt {
+  color: var(--heat-above);
+}
+
+.live-mulligan-group.is-return dt {
+  color: var(--heat-below);
+}
+
+.live-mulligan-group.is-same dt,
+.live-mulligan-group.is-decide dt {
+  color: var(--text-muted);
+}
+
+.live-mulligan-table .vs-deck {
+  display: inline;
+  font-size: 0.8em;
+}
+
+/* Partida with no match: waiting for the detector. */
+.waiting-for-match {
+  display: flex;
+  gap: 0.9rem;
+  align-items: flex-start;
+  max-width: 560px;
+  margin: 0 auto 1rem;
+}
+
+.waiting-for-match p {
+  margin: 0;
+}
+
+.waiting-title {
+  font-weight: 600;
+  margin-bottom: 0.25rem !important;
+}
+
+.waiting-dot {
+  flex: none;
+  width: 0.65rem;
+  height: 0.65rem;
+  margin-top: 0.4rem;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: waiting-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes waiting-pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .waiting-dot {
+    animation: none;
+  }
+}
+
+/* Live board of a detected match: leaders and field first, then the opponent and me. */
+.live-board {
+  display: grid;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.live-board-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 1rem;
+}
+
+.live-board h3 {
+  margin-top: 0;
+}
+
+.live-sides {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 1rem;
+}
+
+.live-side-column {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.live-leader {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 0;
+  padding: 0.5rem 0.9rem;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border-left: 4px solid var(--border-strong);
+}
+
+.live-leader.is-theirs {
+  border-left-color: var(--theirs);
+}
+
+.live-leader.is-mine {
+  border-left-color: var(--mine);
+}
+
+.live-leader strong {
+  font-size: 2rem;
+  line-height: 1;
+}
+
+.live-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0 0 0.5rem;
+  padding: 0;
+  list-style: none;
+}
+
+.live-follower {
+  padding: 0.25rem 0.6rem;
+  border-radius: 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.live-follower-stats {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.live-row-empty {
+  margin: 0 0 0.5rem;
+}
+
+.live-stale {
+  color: var(--warning);
+}
+
+.live-list {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.live-list li {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.35rem 0.5rem;
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+
+.live-list li.is-played {
+  opacity: 0.7;
+}
+
+.live-list-number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.live-list-number > * {
+  display: block;
+}
+
+.live-list .vs-deck.is-above {
+  color: var(--heat-above);
+}
+
+.live-list .vs-deck.is-below {
+  color: var(--heat-below);
+}
+
+.live-list .badge {
+  margin-left: 0.4rem;
+}
+
+.corregir-toggle {
+  margin-bottom: 1rem;
+}
+
+.live-row.is-theirs .live-follower {
+  border-left: 3px solid var(--theirs);
+}
+
+.live-row.is-mine .live-follower {
+  border-left: 3px solid var(--mine);
+}
+
+/* My hand on the live board. */
+.live-subtitle {
+  margin: 0.75rem 0 0.4rem;
+  font-size: 0.8rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.live-my-card .live-list-name > .cell-sample,
+.live-my-card .live-verdict > * {
+  display: block;
+}
+
+.live-my-card .live-verdict {
+  text-align: right;
+}
+
+.live-my-card.is-play,
+.live-my-card.is-lean-play {
+  border-left: 3px solid var(--heat-above);
+}
+
+.live-my-card.is-play .live-verdict strong,
+.live-my-card.is-lean-play .live-verdict strong {
+  color: var(--heat-above);
+}
+
+.live-my-card.is-hold,
+.live-my-card.is-lean-hold {
+  border-left: 3px solid var(--heat-below);
+}
+
+.live-my-card.is-hold .live-verdict strong,
+.live-my-card.is-lean-hold .live-verdict strong {
+  color: var(--heat-below);
+}
+
+.live-my-card.is-few-data .live-verdict strong,
+.live-my-card.is-no-difference .live-verdict strong {
+  color: var(--text-muted);
+}
+
+.live-my-card.is-compact {
+  font-size: 0.9em;
+  padding-top: 0.2rem;
+  padding-bottom: 0.2rem;
+}
+
+.live-note {
+  margin: 0.5rem 0 0;
+  font-size: 0.85em;
+}
+
+/* A play the player could not pay: maybe a Fusion or another effect showing the card. */
+.turn-log li.is-doubtful {
+  border-style: dashed;
+  border-color: var(--warning);
+  opacity: 0.75;
+}
+
+/* My deck on the live board. */
+.live-deck-costs {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.live-deck-cost {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.6rem;
+  align-items: start;
+  padding: 0.35rem 0.5rem;
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+
+.live-deck-cost.is-this-turn {
+  outline: 2px solid var(--mine);
+}
+
+.live-deck-cost ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.live-unknown {
+  margin: 0.5rem 0 0;
+}
+
+/* A card with Fusion that was fused, not played: it does not count. */
+.turn-log li.is-fusion {
+  opacity: 0.65;
+  border-style: dashed;
 }

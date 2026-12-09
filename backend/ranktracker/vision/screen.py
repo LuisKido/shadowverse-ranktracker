@@ -19,6 +19,10 @@ class ScreenState(Enum):
     MULLIGAN = "mulligan"
     MY_TURN = "my_turn"
     OPPONENT_TURN = "opponent_turn"
+    MY_TURN_START = "my_turn_start"
+    """The "TU TURNO" banner; the button may still show the previous turn."""
+    OPPONENT_TURN_START = "opponent_turn_start"
+    """The "TURNO DEL RIVAL" banner."""
     VICTORY = "victory"
     DEFEAT = "defeat"
     UNKNOWN = "unknown"
@@ -36,8 +40,11 @@ class _Region:
     template_scales: tuple[float, ...] = (1.0,)
 
 
-# The turn button on the right: "Terminar turno" (blue), "Turno del rival" (red),
-# and "Aceptar" during the mulligan.
+# The banner that opens each turn: "TU TURNO" / "TURNO DEL RIVAL". It shows 2-3 s
+# before the turn button changes, so it is checked first. It zooms in as it appears.
+_TURN_BANNER = _Region(200, 380, 1720, 640, scale=0.5, template_scales=(0.9, 1.0, 1.1))
+# The turn button on the right: "Terminar turno" (blue; "TU TURNO" in a replay),
+# "Turno del rival" (red), and "Aceptar" during the mulligan.
 _BUTTON = _Region(1580, 380, 1900, 640)
 # The header of the result screen: "VICTORIA" or "RESULTADO". Large text, so it is
 # matched at a quarter of the resolution and with some tolerance to its size.
@@ -68,7 +75,13 @@ class FrameClassifier:
     def __init__(self) -> None:
         self._groups = [
             [
+                _Template(ScreenState.MY_TURN_START, _TURN_BANNER, _load("banner_my_turn", _TURN_BANNER)),
+                _Template(ScreenState.OPPONENT_TURN_START, _TURN_BANNER, _load("banner_opponent_turn", _TURN_BANNER)),
+            ],
+            [
                 _Template(ScreenState.MY_TURN, _BUTTON, _load("turn_mine", _BUTTON)),
+                # In a replay the button shows "TU TURNO" instead of "Terminar turno".
+                _Template(ScreenState.MY_TURN, _BUTTON, _load("turn_mine_replay", _BUTTON)),
                 _Template(ScreenState.OPPONENT_TURN, _BUTTON, _load("turn_opponent", _BUTTON)),
                 _Template(ScreenState.MULLIGAN, _BUTTON, _load("mulligan_accept", _BUTTON)),
             ],

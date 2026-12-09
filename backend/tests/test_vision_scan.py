@@ -3,7 +3,8 @@
 import av
 import numpy as np
 
-from ranktracker.vision.scan import format_report
+from ranktracker.vision.plays import DetectedPlay
+from ranktracker.vision.report import format_report
 from ranktracker.vision.timeline import DetectedMatch, DetectedTurn
 from ranktracker.vision.video import sample_frames
 
@@ -60,3 +61,42 @@ def test_report_lists_each_match_with_its_header_and_turns():
 
 def test_report_says_when_no_match_was_found():
     assert format_report([]) == "No se encontraron Partidas."
+
+
+def test_report_lists_each_card_play_under_its_turn():
+    match = DetectedMatch(
+        start=0.0, end=100.0, complete=True, turn_order="first", result="win",
+        turns=[DetectedTurn(player="me", number=1, start=10.0), DetectedTurn(player="opponent", number=1, start=20.0)],
+        plays=[
+            DetectedPlay(player="me", turn_number=1, card_id=1, name="Apolo, Emisario del Cielo", second=12.5),
+            DetectedPlay(player="opponent", turn_number=1, card_id=2, name="Premonición", second=24.0),
+            DetectedPlay(player="opponent", turn_number=1, card_id=3, name="Destructor Ardiente", second=31.0),
+        ],
+    )
+
+    assert format_report([match]).splitlines() == [
+        "Partida 1: 00:00 - 01:40 | Primero | Victoria | 2 Turnos | 3 Cartas jugadas",
+        "  00:10 Yo T1",
+        "    00:12 Apolo, Emisario del Cielo",
+        "  00:20 Rival T1",
+        "    00:24 Premonición",
+        "    00:31 Destructor Ardiente",
+    ]
+
+
+def test_report_shows_the_mulligan_read_before_the_turns():
+    from ranktracker.vision.cards import MatchedCard
+    from ranktracker.vision.mulligan import DetectedMulligan
+
+    entry = lambda name: MatchedCard(card_id=hash(name), name=name, score=100.0)
+    match = DetectedMatch(
+        start=0.0, end=100.0, complete=True, turn_order="first", result=None,
+        turns=[DetectedTurn(player="me", number=1, start=10.0)],
+        mulligan=DetectedMulligan(
+            second=8.0,
+            opening_hand=[(entry("A"), True), (entry("B"), False), (entry("C"), True), (entry("D"), True)],
+            replacements=[entry("E")],
+        ),
+    )
+
+    assert format_report([match]).splitlines()[1:] == ["  00:08 Mulligan: conservas A, C, D · cambias B por E", "  00:10 Yo T1"]

@@ -102,3 +102,54 @@ def test_a_deck_needs_a_name(client):
 
     assert response.status_code == 422
     assert client.get("/api/decks").json() == []
+
+
+def deck_of(client, deck_list_id):
+    return next(deck for deck in client.get("/api/decks").json() if deck["current_list"]["id"] == deck_list_id)
+
+
+def play_and_close(client, deck_list_id):
+    from tests.matches import start_match
+
+    match = start_match(client, deck_list_id)
+    client.post(f"/api/matches/{match['id']}/events", json={"card_id": 10103110})
+    client.post(f"/api/matches/{match['id']}/opponent-tags", json={"tag": "Dragon rampa"})
+    client.patch(f"/api/matches/{match['id']}", json={"opponent_class_id": 4})
+    client.post(f"/api/matches/{match['id']}/close", json={"result": "win"})
+    return match
+
+
+def test_each_deck_says_how_many_matches_it_has(client, deck_list_id):
+    assert deck_of(client, deck_list_id)["match_count"] == 0
+
+    play_and_close(client, deck_list_id)
+
+    assert deck_of(client, deck_list_id)["match_count"] == 1
+
+
+def test_a_deck_can_be_deleted_with_its_matches(client, deck_list_id):
+    deck = deck_of(client, deck_list_id)
+    play_and_close(client, deck_list_id)
+
+    response = client.delete(f"/api/decks/{deck['id']}")
+
+    assert response.status_code == 204
+    assert client.get("/api/decks").json() == []
+    assert client.get("/api/matches/defaults").json()["deck_list_id"] is None
+
+
+def test_a_deck_with_a_match_in_progress_cannot_be_deleted(client, deck_list_id):
+    from tests.matches import start_match
+
+    deck = deck_of(client, deck_list_id)
+    start_match(client, deck_list_id)
+
+    response = client.delete(f"/api/decks/{deck['id']}")
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "deck_in_use"
+    assert len(client.get("/api/decks").json()) == 1
+
+
+def test_deleting_a_missing_deck_is_not_found(client):
+    assert client.delete("/api/decks/99").status_code == 404

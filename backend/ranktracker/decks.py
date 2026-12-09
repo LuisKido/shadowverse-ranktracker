@@ -4,13 +4,30 @@ from collections.abc import Collection
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 
-from sqlalchemy import Connection, Engine, insert, select
+from sqlalchemy import Connection, Engine, delete, func, insert, select
 
 from ranktracker.catalog import CardCatalog, UnknownCard
 from ranktracker.latam import Card, InvalidDeckLink, LatamSource, extract_deck_hash
-from ranktracker.tables import cards, deck_list_cards, deck_lists, decks
+from ranktracker.tables import (
+    cards,
+    deck_list_cards,
+    deck_lists,
+    decks,
+    match_events,
+    matches,
+    mulligan_cards,
+    opponent_tags,
+)
 
 DECK_SIZE = 40
+
+
+class DeckNotFound(Exception):
+    pass
+
+
+class DeckInUse(Exception):
+    """A deck cannot be deleted while a match in progress uses one of its lists."""
 
 
 @dataclass(frozen=True)
@@ -66,6 +83,7 @@ class Deck:
     name: str
     class_id: int
     current_list: DeckList
+    match_count: int  # matches played with any of its lists
 
 
 class Decks:
@@ -134,11 +152,38 @@ class Decks:
             rows = connection.execute(select(decks).order_by(decks.c.name)).all()
             return [self._deck(connection, row) for row in rows]
 
+    def delete(self, deck_id: int) -> None:
+        """Deletes the deck, its lists and every match played with them."""
+        with self._engine.begin() as connection:
+            if connection.scalar(select(decks.c.id).where(decks.c.id == deck_id)) is None:
+                raise DeckNotFound(deck_id)
+            list_ids = select(deck_lists.c.id).where(deck_lists.c.deck_id == deck_id)
+            match_ids = select(matches.c.id).where(matches.c.deck_list_id.in_(list_ids))
+            if connection.scalar(match_ids.where(matches.c.closed_at.is_(None)).limit(1)) is not None:
+                raise DeckInUse(deck_id)
+            for child in (match_events, mulligan_cards, opponent_tags):
+                connection.execute(delete(child).where(child.c.match_id.in_(match_ids)))
+            connection.execute(delete(matches).where(matches.c.deck_list_id.in_(list_ids)))
+            connection.execute(delete(deck_list_cards).where(deck_list_cards.c.deck_list_id.in_(list_ids)))
+            connection.execute(delete(deck_lists).where(deck_lists.c.deck_id == deck_id))
+            connection.execute(delete(decks).where(decks.c.id == deck_id))
+
     def _deck(self, connection: Connection, row) -> Deck:
         current = connection.execute(
             select(deck_lists).where(deck_lists.c.deck_id == row.id).order_by(deck_lists.c.id.desc()).limit(1)
         ).one()
-        return Deck(id=row.id, name=row.name, class_id=row.class_id, current_list=self._deck_list(connection, current))
+        match_count = connection.scalar(
+            select(func.count())
+            .select_from(matches.join(deck_lists, deck_lists.c.id == matches.c.deck_list_id))
+            .where(deck_lists.c.deck_id == row.id)
+        )
+        return Deck(
+            id=row.id,
+            name=row.name,
+            class_id=row.class_id,
+            current_list=self._deck_list(connection, current),
+            match_count=match_count,
+        )
 
     def _deck_list(self, connection: Connection, row) -> DeckList:
         entry_columns = [cards.c[name] for name in DeckListEntry.__dataclass_fields__ if name != "copies"]

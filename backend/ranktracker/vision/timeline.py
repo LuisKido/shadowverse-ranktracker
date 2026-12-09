@@ -5,17 +5,30 @@ Pure logic: the input is a sequence of (second, ScreenState) samples in time ord
 
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 from ranktracker.matches import Player, Result, TurnOrder
 from ranktracker.vision.screen import ScreenState
+
+if TYPE_CHECKING:
+    from ranktracker.vision.mulligan import DetectedMulligan
+    from ranktracker.vision.plays import DetectedPlay
 
 DEFAULT_IDLE_GAP = 45.0
 """Seconds without any turn after which the open match is considered over.
 Real matches are separated by more than a minute of menus and matchmaking."""
 
+BUTTON_LAG = 4.0
+"""Seconds after a turn banner during which the turn button may still show the
+previous turn (it changes 2-3 s after the banner)."""
+
 _TURN_PLAYER: dict[ScreenState, Player] = {
     ScreenState.MY_TURN: "me",
     ScreenState.OPPONENT_TURN: "opponent",
+}
+_TURN_START_PLAYER: dict[ScreenState, Player] = {
+    ScreenState.MY_TURN_START: "me",
+    ScreenState.OPPONENT_TURN_START: "opponent",
 }
 _RESULT: dict[ScreenState, Result] = {
     ScreenState.VICTORY: "win",
@@ -40,6 +53,12 @@ class DetectedMatch:
     turn_order: TurnOrder | None
     result: Result | None
     turns: list[DetectedTurn]
+    plays: list["DetectedPlay"] = field(default_factory=list)
+    """Filled in by ranktracker.vision.plays.attach_plays."""
+    mulligan: "DetectedMulligan | None" = None
+    """Filled in by the MatchDetector when it read the mulligan whole."""
+    mulligan_problem: str | None = None
+    """When it did not: what it could not read (for the player)."""
 
 
 @dataclass
@@ -48,6 +67,17 @@ class _OpenMatch:
     complete: bool
     last_activity: float
     turns: list[DetectedTurn] = field(default_factory=list)
+    banner_until: float = float("-inf")
+    """Until then, button samples that contradict the last banner are stale."""
+
+    def add_banner(self, second: float, player: Player) -> None:
+        self.add_turn_sample(second, player)
+        self.banner_until = second + BUTTON_LAG
+
+    def add_button(self, second: float, player: Player) -> None:
+        stale = second <= self.banner_until and self.turns and self.turns[-1].player != player
+        if not stale:
+            self.add_turn_sample(second, player)
 
     def add_turn_sample(self, second: float, player: Player) -> None:
         self.last_activity = second
@@ -88,12 +118,15 @@ def build_matches(
             if open_match is None or idle:
                 close_open(None)
                 open_match = _OpenMatch(start=second, complete=True, last_activity=second)
-        elif state in _TURN_PLAYER:
+        elif state in _TURN_PLAYER or state in _TURN_START_PLAYER:
             if idle:
                 close_open(None)
             if open_match is None:
                 open_match = _OpenMatch(start=second, complete=False, last_activity=second)
-            open_match.add_turn_sample(second, _TURN_PLAYER[state])
+            if state in _TURN_START_PLAYER:
+                open_match.add_banner(second, _TURN_START_PLAYER[state])
+            else:
+                open_match.add_button(second, _TURN_PLAYER[state])
         elif state in _RESULT:
             if open_match is not None and open_match.turns:
                 close_open(_RESULT[state], end=second)

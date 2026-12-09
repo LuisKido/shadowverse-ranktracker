@@ -11,10 +11,12 @@ def make_client(tmp_path):
     across clients of the same test, so a test can swap the LatAm source."""
     clients = []
 
-    def make(latam_source=None):
+    def make(latam_source=None, clock=None, card_effects=None):
         app = create_app(
             database_url=f"sqlite:///{tmp_path / 'test.db'}",
             latam_source=latam_source or FakeLatamSource(),
+            clock=clock,
+            card_effects=card_effects or {},  # not the real card_effects.json: tests say what each card does
         )
         test_client = TestClient(app)
         test_client.__enter__()

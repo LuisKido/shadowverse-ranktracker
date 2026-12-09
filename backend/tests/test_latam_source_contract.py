@@ -47,6 +47,11 @@ def test_fetch_cards_describes_each_card_in_spanish(source):
         is_token=False,
         is_include_rotation=True,
         card_image_hash="2f00d8105d2c420db469b7aece9627dc",
+        evo_card_image_hash="15d8f2dcc0c9408bac9099886cb0ec59",
+        skill_text=(
+            "<b><color=Keyword>Aparición</color></b>: <b><color=Keyword>Combo</color> (3)</b>: "
+            "Selecciona un combatiente enemigo del campo para infligirle 3 de daño."
+        ),
     )
     assert cards[90011310] == Card(
         card_id=90011310,
@@ -62,7 +67,16 @@ def test_fetch_cards_describes_each_card_in_spanish(source):
         is_token=True,
         is_include_rotation=False,
         card_image_hash="29363ee5f306471a917b84d1563823c6",
+        evo_card_image_hash=None,  # an amulet does not evolve
+        skill_text="Restaura 1 de defensa a tu líder.",
     )
+
+
+def test_fetch_cards_tells_the_cards_each_card_generates(source):
+    cards = {card.card_id: card for card in source.fetch_cards()}
+
+    assert cards[10173210].related_card_ids == (90071210, 90072110, 90073110, 90073120, 90073130, 90074110)  # Cañón Antiguo
+    assert cards[90011310].related_card_ids == ()
 
 
 def test_fetch_cards_includes_generated_cards(source):

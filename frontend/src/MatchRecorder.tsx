@@ -7,13 +7,26 @@ import { ClosePanel } from "./ClosePanel";
 import { describeError } from "./MatchScreen";
 import { OpponentTags } from "./OpponentTags";
 
-const EVENT_KINDS: { kind: EventKind; label: string; shortcut: string }[] = [
+export const EVENT_KINDS: { kind: EventKind; label: string; shortcut: string }[] = [
   { kind: "card_play", label: "Carta jugada", shortcut: "Esc" },
   { kind: "evolve", label: "Evolución", shortcut: "Alt+1" },
   { kind: "super_evolve", label: "Superevolución", shortcut: "Alt+2" },
 ];
 
-const KIND_PREFIX: Record<EventKind, string> = { card_play: "", evolve: "Evolución · ", super_evolve: "Superevolución · " };
+const KIND_PREFIX: Record<EventKind, string> = {
+  card_play: "",
+  evolve: "Evolución · ",
+  super_evolve: "Superevolución · ",
+  card_added: "A tu mano · ",
+  opponent_card_added: "A la mano del Rival · ",
+};
+
+/** What the detector records besides plays and evolutions, to fix by hand what it missed. */
+export const DETECTED_EVENT_KINDS: { kind: EventKind; label: string }[] = [
+  ...EVENT_KINDS,
+  { kind: "card_added", label: "Añadida a tu mano" },
+  { kind: "opponent_card_added", label: "Añadida a la mano del Rival" },
+];
 
 const NEUTRAL = 0;
 
@@ -22,7 +35,7 @@ const NEUTRAL = 0;
  * neutral cards (or, for me, my list), the generated cards of those classes,
  * and, only while searching, every other card in the catalog.
  */
-function cardPool(catalog: Card[], classId: number, mainCards?: PickerCard[]): { cards: PickerCard[]; extras: ExtraRow[] } {
+export function cardPool(catalog: Card[], classId: number, mainCards?: PickerCard[]): { cards: PickerCard[]; extras: ExtraRow[] } {
   const ofClass = (card: Card) => card.class_id === classId || card.class_id === NEUTRAL;
   const cards = mainCards ?? catalog.filter((card) => !card.is_token && ofClass(card));
   const tokens = catalog.filter((card) => card.is_token && ofClass(card));
@@ -171,6 +184,7 @@ export function MatchRecorder({ api, match, onChange, onClosed, onEditMulligan }
             <p className="turn-banner-deck">
               <span className={`class-dot class-${classSlug(match.deck_list.class_id)}`} aria-hidden="true" />
               {match.deck_list.deck_name} · {match.turn_order === "first" ? "Primero" : "Segundo"}
+              {match.detected && <span className="badge detected">Detectada</span>}
             </p>
             <h2>{turnLabel(match.current_turn)}</h2>
           </div>
@@ -266,7 +280,16 @@ export function MatchRecorder({ api, match, onChange, onClosed, onEditMulligan }
   );
 }
 
-function TurnLog({ match, warnings }: { match: Match; warnings: Map<number, string> }) {
+/** What was recorded, turn by turn, newest first. With onRemove, each event can be removed ("did not happen"). */
+export function TurnLog({
+  match,
+  warnings,
+  onRemove,
+}: {
+  match: Match;
+  warnings: Map<number, string>;
+  onRemove?: (event: MatchEvent) => void;
+}) {
   const turns = [...match.turns].reverse();
   const eventsOf = (turn: Turn) =>
     match.events.filter((event) => event.player === turn.player && event.turn_number === turn.number);
@@ -282,18 +305,38 @@ function TurnLog({ match, warnings }: { match: Match; warnings: Map<number, stri
             <span className="turn-log-label">{label}</span>
             <ul aria-label={label}>
               {events.length === 0 && <li className="muted">—</li>}
-              {events.map((event) => (
-                <li key={event.id} className={chipClass(event)}>
-                  {event.kind !== "card_play" && <span className="chip-kind">{KIND_PREFIX[event.kind]}</span>}
-                  {event.card_name}
-                  {warnings.has(event.id) && (
-                    <span className="chip-warning" title={warnings.get(event.id)}>
-                      {" "}
-                      ⚠
-                    </span>
-                  )}
-                </li>
-              ))}
+              {events.map((event) => {
+                // A play the player could not pay is doubtful whoever recorded it (a Fusion shows the card too).
+                const warning = warnings.get(event.id) ?? event.doubt ?? undefined;
+                return (
+                  <li
+                    key={event.id}
+                    className={`${chipClass(event)}${event.fusion === "fusion" ? " is-fusion" : event.doubt ? " is-doubtful" : ""}`}
+                  >
+                    {event.kind !== "card_play" && <span className="chip-kind">{KIND_PREFIX[event.kind]}</span>}
+                    {event.fusion === "fusion" && <span className="chip-kind">Fusión · </span>}
+                    {event.card_name}
+                    {event.fusion === "pending" && <span className="muted"> …</span>}
+                    {event.effects && event.effects.length > 0 && (
+                      <span className="chip-effects muted" title="Deducido de lo que hace la Carta (card_effects.json)">
+                        {" → "}
+                        {event.effects.join(" · ")}
+                      </span>
+                    )}
+                    {warning && (
+                      <span className="chip-warning" title={warning}>
+                        {" "}
+                        ⚠
+                      </span>
+                    )}
+                    {onRemove && (
+                      <button type="button" className="chip-remove" aria-label={`No pasó: ${event.card_name}`} title="No pasó" onClick={() => onRemove(event)}>
+                        ✕
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           </div>
         );

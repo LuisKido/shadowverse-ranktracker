@@ -1,16 +1,20 @@
 """Matches: the central aggregate. A match is played with one deck list and
 records, turn by turn, the cards each player plays."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Literal
 
 from sqlalchemy import Connection, Engine, delete, func, insert, select, update
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
+from ranktracker.card_effects import CardEffects, Search
 from ranktracker.catalog import CardCatalog, UnknownCard
 from ranktracker.decks import DeckListOfDeck, Decks
+from ranktracker.fusion import FusionState, fusion_doubt
 from ranktracker.latam import Card
-from ranktracker.tables import cards, match_events, matches, mulligan_cards, opponent_tags
+from ranktracker.play_points import play_doubt
+from ranktracker.tables import cards, deck_lists, decks, match_events, matches, mulligan_cards, opponent_tags, preferences
 from ranktracker.tags import normalize_tag, tag_key
 
 TurnOrder = Literal["first", "second"]
@@ -18,10 +22,14 @@ Player = Literal["me", "opponent"]
 Result = Literal["win", "loss"]
 RecordStatus = Literal["complete", "incomplete", "invalid"]
 # For an evolution or super evolution the event's card is the target follower.
-EventKind = Literal["card_play", "evolve", "super_evolve"]
+EventKind = Literal["card_play", "evolve", "super_evolve", "card_added", "opponent_card_added"]
+"""card_added / opponent_card_added: a card reached my hand / the opponent's hand by an
+effect, in that turn (whoever's it was)."""
+ADDED_KINDS = ("card_added", "opponent_card_added")
 
 OPENING_HAND_SIZE = 4
 NEUTRAL_CLASS_ID = 0
+CHOSEN_DECK_LIST = "chosen_deck_list_id"  # preferences key
 
 
 class MatchInProgress(Exception):
@@ -33,7 +41,13 @@ class MatchClosed(Exception):
 
 
 class OpponentClassRequired(Exception):
-    """A match cannot be closed without the opponent's class."""
+    """A match recorded by hand cannot be closed without the opponent's class.
+    A detected match can: the detector may not have seen it."""
+
+
+class ResultRequired(Exception):
+    """A match recorded by hand cannot be closed without its result.
+    A detected match can: the detector may have missed the result screen."""
 
 
 class InconsistentMulligan(Exception):
@@ -42,6 +56,10 @@ class InconsistentMulligan(Exception):
 
 class CardNotInDeckList(Exception):
     """A card that has to come from the match's deck list does not."""
+
+
+class TurnNotReached(Exception):
+    """An event can be recorded in the current turn or an earlier one, never a later one."""
 
 
 class NotFound(Exception):
@@ -62,6 +80,12 @@ def turn_at(turn_order: TurnOrder, turn_index: int) -> Turn:
     return Turn(player="me" if is_mine else "opponent", number=turn_index // 2 + 1)
 
 
+def turn_index(turn_order: TurnOrder, turn: Turn) -> int:
+    """The inverse of turn_at: how many explicit advances lead to `turn`."""
+    starter = "me" if turn_order == "first" else "opponent"
+    return (turn.number - 1) * 2 + (0 if turn.player == starter else 1)
+
+
 @dataclass(frozen=True)
 class MatchEvent:
     id: int
@@ -72,6 +96,14 @@ class MatchEvent:
     card_name: str
     is_token: bool
     recorded_at: datetime
+    doubt: str | None = None
+    """Why this card play does not count (it costs more than the player's play points,
+    or it may be a Fusion), or None. A doubtful play counts in no statistic."""
+    fusion: FusionState | None = None
+    """For a card with Fusion that live saw enlarged (ranktracker.fusion)."""
+    effects: list[str] = field(default_factory=list)
+    """What my play did, deduced from card_effects.json ("robaste 1"): only the effects
+    that happen just by playing the card, and only for a play that counts."""
 
 
 @dataclass(frozen=True)
@@ -106,6 +138,28 @@ class Match:
     events: list[MatchEvent]
     mulligan: Mulligan | None
     opponent_tags: list[str]
+    detected: bool  # recorded by the screen detector (Phase 2), not by hand
+
+
+@dataclass(frozen=True)
+class MatchSummary:
+    """A row of the match history."""
+
+    id: int
+    deck_id: int
+    deck_name: str
+    deck_list_id: int
+    turn_order: TurnOrder
+    mode: str
+    format: str
+    opponent_class_id: int | None
+    result: str | None
+    record_status: str | None
+    detected: bool
+    started_at: datetime
+    closed_at: datetime | None
+    turns: int  # turns played so far, both players
+    events: int
 
 
 @dataclass(frozen=True)
@@ -130,12 +184,16 @@ class RecordedEvent:
 
 
 class Matches:
-    def __init__(self, engine: Engine, decks: Decks, catalog: CardCatalog) -> None:
+    def __init__(self, engine: Engine, decks: Decks, catalog: CardCatalog, card_effects: dict[int, CardEffects] | None = None) -> None:
+        """card_effects: card_effects.json by base card id, to tell what my plays did."""
         self._engine = engine
         self._decks = decks
         self._catalog = catalog
+        self._card_effects = card_effects or {}
 
-    def start(self, deck_list_id: int, turn_order: TurnOrder, mode: str, format: str) -> Match:
+    def start(
+        self, deck_list_id: int, turn_order: TurnOrder, mode: str, format: str, detected: bool = False
+    ) -> Match:
         if self._decks.deck_list(deck_list_id) is None:
             raise NotFound(f"deck list {deck_list_id}")
         with self._engine.begin() as connection:
@@ -151,6 +209,7 @@ class Matches:
                     concession=False,
                     note="",
                     started_at=datetime.now(UTC),
+                    detected=detected,
                 )
             ).inserted_primary_key[0]
         return self.get(match_id)
@@ -163,16 +222,28 @@ class Matches:
             )
         return self.get(match_id)
 
-    def record_event(self, match_id: int, card_id: int, kind: EventKind = "card_play") -> "RecordedEvent":
-        """Records an event of whoever owns the current turn. Game rules (from which
-        turn one can evolve, at most 2 per match...) are not checked: cards bend them."""
+    def record_event(
+        self,
+        match_id: int,
+        card_id: int,
+        kind: EventKind = "card_play",
+        turn: Turn | None = None,
+        fusion: FusionState | None = None,
+    ) -> "RecordedEvent":
+        """Records an event in `turn` (by default the current one, of whoever owns it).
+        An earlier turn corrects what was missed; a later one is rejected. Game rules
+        (from which turn one can evolve, at most 2 per match...) are not checked:
+        cards bend them."""
         card = self._catalog.cards_by_id([card_id]).get(card_id)
         if card is None:
             raise UnknownCard([card_id])
         with self._engine.begin() as connection:
             row = self._in_progress(connection, match_id)
-            turn = turn_at(row.turn_order, row.turn_index)
-            warnings = self._warnings(row, turn, card)
+            if turn is None:
+                turn = turn_at(row.turn_order, row.turn_index)
+            elif turn.number < 1 or turn_index(row.turn_order, turn) > row.turn_index:
+                raise TurnNotReached()
+            warnings = self._warnings(row, turn, card, kind)
             connection.execute(
                 insert(match_events).values(
                     match_id=match_id,
@@ -181,14 +252,22 @@ class Matches:
                     kind=kind,
                     card_id=card_id,
                     recorded_at=datetime.now(UTC),
+                    fusion=fusion,
                 )
             )
         return RecordedEvent(match=self.get(match_id), warnings=warnings)
 
-    def _warnings(self, match_row, turn: Turn, card: Card) -> list[Warning]:
+    def set_fusion(self, event_id: int, fusion: FusionState | None) -> None:
+        with self._engine.begin() as connection:
+            connection.execute(update(match_events).where(match_events.c.id == event_id).values(fusion=fusion))
+
+    def _warnings(self, match_row, turn: Turn, card: Card, kind: EventKind) -> list[Warning]:
         """Likely mistakes: my card outside my list, or the opponent's card outside
-        their class. Generated cards never warn: any class can create them."""
-        if card.is_token:
+        their class. Generated cards never warn: any class can create them; nor do cards
+        added to a hand: effects can put any card there."""
+        if kind == "card_play" and (doubt := play_doubt(card.name, card.cost, turn.number, turn.player, match_row.turn_order)):
+            return [Warning(code="costs_more_than_play_points", message=doubt)]
+        if card.is_token or kind in ADDED_KINDS:
             return []
         if turn.player == "me":
             deck_list = self._decks.deck_list(match_row.deck_list_id)
@@ -211,12 +290,13 @@ class Matches:
         ]
 
     def set_mulligan(self, match_id: int, opening_hand: list[tuple[int, bool]], replacements: list[int]) -> Match:
-        """Records the mulligan, replacing any previous one."""
+        """Records the mulligan, replacing any previous one; a closed match too, to
+        correct it."""
         returned = sum(1 for _, kept in opening_hand if not kept)
         if len(opening_hand) != OPENING_HAND_SIZE or len(replacements) != returned:
             raise InconsistentMulligan()
         with self._engine.begin() as connection:
-            row = self._in_progress(connection, match_id)
+            row = self._existing(connection, match_id)
             in_list = {entry.card_id for entry in self._decks.deck_list(row.deck_list_id).cards}
             if any(card_id not in in_list for card_id in [card_id for card_id, _ in opening_hand] + replacements):
                 raise CardNotInDeckList()
@@ -272,11 +352,25 @@ class Matches:
                 connection.execute(delete(match_events).where(match_events.c.id == last_id))
         return self.get(match_id)
 
-    def update(self, match_id: int, **changes) -> Match:
-        """Changes opponent_class_id and/or note, even on a closed match."""
-        allowed = {key: value for key, value in changes.items() if key in ("opponent_class_id", "note")}
+    def remove_event(self, match_id: int, event_id: int) -> Match:
+        """Removes one event, wherever it is: something that did not happen."""
         with self._engine.begin() as connection:
             self._existing(connection, match_id)
+            removed = connection.execute(
+                delete(match_events).where(match_events.c.id == event_id, match_events.c.match_id == match_id)
+            ).rowcount
+            if removed == 0:
+                raise NotFound(f"event {event_id} of match {match_id}")
+        return self.get(match_id)
+
+    def update(self, match_id: int, **changes) -> Match:
+        """Changes opponent_class_id, note and/or deck_list_id (to correct the deck a
+        match was recorded with), even on a closed match."""
+        allowed = {key: value for key, value in changes.items() if key in ("opponent_class_id", "note", "deck_list_id")}
+        with self._engine.begin() as connection:
+            self._existing(connection, match_id)
+            if "deck_list_id" in allowed and not self._deck_list_exists(connection, allowed["deck_list_id"]):
+                raise NotFound(f"deck list {allowed['deck_list_id']}")
             if allowed:
                 connection.execute(update(matches).where(matches.c.id == match_id).values(**allowed))
         return self.get(match_id)
@@ -284,7 +378,7 @@ class Matches:
     def close(
         self,
         match_id: int,
-        result: Result,
+        result: Result | None,
         concession: bool,
         record_status: RecordStatus,
         note: str | None = None,
@@ -293,7 +387,9 @@ class Matches:
         with self._engine.begin() as connection:
             row = self._in_progress(connection, match_id)
             opponent_class_id = opponent_class_id if opponent_class_id is not None else row.opponent_class_id
-            if opponent_class_id is None:
+            if result is None and not row.detected:
+                raise ResultRequired()
+            if opponent_class_id is None and not row.detected:
                 raise OpponentClassRequired()
             connection.execute(
                 update(matches)
@@ -307,14 +403,87 @@ class Matches:
                     closed_at=datetime.now(UTC),
                 )
             )
+            connection.execute(  # nobody will watch the field for them any more
+                update(match_events)
+                .where(match_events.c.match_id == match_id, match_events.c.fusion == "pending")
+                .values(fusion="unconfirmed")
+            )
         return self.get(match_id)
 
-    def defaults(self) -> NewMatchDefaults:
+    def history(self) -> list[MatchSummary]:
+        """Every match, newest first."""
+        events = (
+            select(match_events.c.match_id, func.count().label("events"))
+            .group_by(match_events.c.match_id)
+            .subquery()
+        )
+        query = (
+            select(
+                matches,
+                decks.c.id.label("deck_id"),
+                decks.c.name.label("deck_name"),
+                func.coalesce(events.c.events, 0).label("events"),
+            )
+            .join(deck_lists, deck_lists.c.id == matches.c.deck_list_id)
+            .join(decks, decks.c.id == deck_lists.c.deck_id)
+            .outerjoin(events, events.c.match_id == matches.c.id)
+            .order_by(matches.c.started_at.desc(), matches.c.id.desc())
+        )
         with self._engine.connect() as connection:
+            rows = connection.execute(query).all()
+        return [
+            MatchSummary(
+                id=row.id,
+                deck_id=row.deck_id,
+                deck_name=row.deck_name,
+                deck_list_id=row.deck_list_id,
+                turn_order=row.turn_order,
+                mode=row.mode,
+                format=row.format,
+                opponent_class_id=row.opponent_class_id,
+                result=row.result,
+                record_status=row.record_status,
+                detected=row.detected,
+                started_at=row.started_at,
+                closed_at=row.closed_at,
+                turns=row.turn_index + 1,
+                events=row.events,
+            )
+            for row in rows
+        ]
+
+    def delete(self, match_id: int) -> None:
+        """Deletes the match with its events, mulligan and opponent tags."""
+        with self._engine.begin() as connection:
+            self._existing(connection, match_id)
+            for child in (match_events, mulligan_cards, opponent_tags):
+                connection.execute(delete(child).where(child.c.match_id == match_id))
+            connection.execute(delete(matches).where(matches.c.id == match_id))
+
+    def defaults(self) -> NewMatchDefaults:
+        """New matches use the list chosen last (in the app, or by importing a deck), or
+        else the list of the last match."""
+        with self._engine.connect() as connection:
+            chosen = connection.scalar(select(preferences.c.value).where(preferences.c.key == CHOSEN_DECK_LIST))
+            if chosen is not None and self._deck_list_exists(connection, int(chosen)):
+                return NewMatchDefaults(deck_list_id=int(chosen))
             last_deck_list_id = connection.scalar(
                 select(matches.c.deck_list_id).order_by(matches.c.started_at.desc(), matches.c.id.desc()).limit(1)
             )
         return NewMatchDefaults(deck_list_id=last_deck_list_id)
+
+    def choose_deck_list(self, deck_list_id: int) -> NewMatchDefaults:
+        """The list new matches use from now on (the detector included)."""
+        with self._engine.begin() as connection:
+            if not self._deck_list_exists(connection, deck_list_id):
+                raise NotFound(f"deck list {deck_list_id}")
+            row = {"key": CHOSEN_DECK_LIST, "value": str(deck_list_id)}
+            connection.execute(sqlite_insert(preferences).values(**row).on_conflict_do_update(index_elements=["key"], set_=row))
+        return self.defaults()
+
+    @staticmethod
+    def _deck_list_exists(connection: Connection, deck_list_id: int) -> bool:
+        return connection.scalar(select(deck_lists.c.id).where(deck_lists.c.id == deck_list_id)) is not None
 
     def current(self) -> Match | None:
         with self._engine.connect() as connection:
@@ -326,7 +495,7 @@ class Matches:
             row = connection.execute(select(matches).where(matches.c.id == match_id)).one_or_none()
             if row is None:
                 raise NotFound(f"match {match_id}")
-            events = self._events(connection, match_id)
+            events = self._events(connection, match_id, row.turn_order)
             mulligan = self._mulligan(connection, match_id)
             tags = connection.scalars(
                 select(opponent_tags.c.tag).where(opponent_tags.c.match_id == match_id).order_by(opponent_tags.c.id)
@@ -349,6 +518,7 @@ class Matches:
             events=events,
             mulligan=mulligan,
             opponent_tags=list(tags),
+            detected=row.detected,
         )
 
     def _existing(self, connection: Connection, match_id: int):
@@ -366,26 +536,44 @@ class Matches:
     def _current_id(self, connection: Connection) -> int | None:
         return connection.scalar(select(matches.c.id).where(matches.c.closed_at.is_(None)))
 
-    def _events(self, connection: Connection, match_id: int) -> list[MatchEvent]:
+    def _events(self, connection: Connection, match_id: int, turn_order: TurnOrder) -> list[MatchEvent]:
         rows = connection.execute(
-            select(match_events, cards.c.name.label("card_name"), cards.c.is_token)
+            select(match_events, cards.c.name.label("card_name"), cards.c.is_token, cards.c.cost, cards.c.base_card_id)
             .join(cards, cards.c.card_id == match_events.c.card_id)
             .where(match_events.c.match_id == match_id)
             .order_by(match_events.c.id)
-        )
-        return [
-            MatchEvent(
-                id=row.id,
-                player=row.player,
-                turn_number=row.turn_number,
-                kind=row.kind,
-                card_id=row.card_id,
-                card_name=row.card_name,
-                is_token=row.is_token,
-                recorded_at=row.recorded_at,
+        ).all()
+        generated = {card_id for row in rows for effect in self._effects_of(row) for card_id in effect.generates}
+        generated_names = dict(connection.execute(select(cards.c.card_id, cards.c.name).where(cards.c.card_id.in_(generated))).all())
+        events = []
+        for row in rows:
+            doubt = (
+                (fusion_doubt(row.card_name, row.fusion) or play_doubt(row.card_name, row.cost, row.turn_number, row.player, turn_order))
+                if row.kind == "card_play"
+                else None
             )
-            for row in rows
-        ]
+            events.append(
+                MatchEvent(
+                    id=row.id,
+                    player=row.player,
+                    turn_number=row.turn_number,
+                    kind=row.kind,
+                    card_id=row.card_id,
+                    card_name=row.card_name,
+                    is_token=row.is_token,
+                    recorded_at=row.recorded_at,
+                    doubt=doubt,
+                    fusion=row.fusion,
+                    effects=[] if doubt else [text for effect in self._effects_of(row) for text in _deduced(effect, generated_names)],
+                )
+            )
+        return events
+
+    def _effects_of(self, row):
+        """The effects of my card play that happen just by playing it (card_effects.json)."""
+        if row.player != "me" or row.kind != "card_play" or row.base_card_id not in self._card_effects:
+            return []
+        return [effect for effect in self._card_effects[row.base_card_id].effects if not effect.conditional]
 
     def _mulligan(self, connection: Connection, match_id: int) -> Mulligan | None:
         rows = connection.execute(
@@ -406,3 +594,26 @@ class Matches:
                 MulliganCard(card_id=row.card_id, card_name=row.card_name) for row in rows if row.role == "replacement"
             ],
         )
+
+
+_SEARCH_TYPE = {"follower": "un Seguidor", "amulet": "un Amuleto", "spell": "un Hechizo"}
+
+
+def _deduced(effect, generated_names: dict[int, str]) -> list[str]:
+    """What an effect did, for the record ("robaste 2", "a tu mano: Collar Dorado")."""
+    texts = []
+    if effect.draws:
+        texts.append(f"robaste {effect.draws}")
+    texts += [f"buscaste {_searched(search)}" for search in effect.searches]
+    if effect.generates:
+        texts.append("a tu mano: " + ", ".join(generated_names.get(card_id, str(card_id)) for card_id in effect.generates))
+    if effect.banishes_duplicates:
+        texts.append("desterraste los duplicados de tu Mazo")
+    return texts
+
+
+def _searched(search: Search) -> str:
+    if search.name:
+        return search.name
+    what = _SEARCH_TYPE.get(search.type or "", "una Carta")
+    return f"{what} de coste {search.cost}" if search.cost is not None else what

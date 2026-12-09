@@ -67,9 +67,14 @@ class CardCatalog:
         if is_token is not None:
             query = query.where(cards.c.is_token == is_token)
         with self._engine.connect() as connection:
-            return [Card(**row._mapping) for row in connection.execute(query)]
+            return [_card(row) for row in connection.execute(query)]
 
     def cards_by_id(self, card_ids: Collection[int]) -> dict[int, Card]:
         query = select(*(cards.c[field.name] for field in fields(Card))).where(cards.c.card_id.in_(card_ids))
         with self._engine.connect() as connection:
-            return {row.card_id: Card(**row._mapping) for row in connection.execute(query)}
+            return {row.card_id: _card(row) for row in connection.execute(query)}
+
+
+def _card(row) -> Card:
+    values = dict(row._mapping)
+    return Card(**values | {"related_card_ids": tuple(values["related_card_ids"] or ())})
