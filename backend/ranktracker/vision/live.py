@@ -10,6 +10,8 @@ Capture), so nothing has to be recording.
 import argparse
 import ctypes
 import os
+import re
+import shutil
 import sys
 import threading
 import time
@@ -39,6 +41,10 @@ CAPTURES_DIR = Path(__file__).resolve().parents[3] / "samples" / "capturas"
 HISTORY_SECONDS = 30.0
 DEFAULT_APP_URL = "http://127.0.0.1:8000"
 SAVE_KEY = "g"
+KEPT_CAPTURES = 5
+"""Saved captures kept: older ones are removed when one is saved, so they do not pile up
+(~70 MB each)."""
+CAPTURE_FOLDER = re.compile(r"\d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d{2}")
 
 GAME_PROCESS_HINT = "shadowverse"
 """The game window is found by its executable name, not its title, so a terminal or
@@ -113,6 +119,16 @@ class FrameHistory:
             path.write_bytes(jpeg)
             saved.append(path)
         return saved
+
+
+def prune_captures(directory: Path, keep: int = KEPT_CAPTURES) -> list[Path]:
+    """Removes the saved captures (folders named by the time they were saved) but the
+    latest `keep`; other folders are left alone. Returns the ones removed."""
+    saved = sorted(path for path in directory.iterdir() if path.is_dir() and CAPTURE_FOLDER.fullmatch(path.name))
+    old = saved[: max(0, len(saved) - keep)]
+    for folder in old:
+        shutil.rmtree(folder)
+    return old
 
 
 def paced(frames: Iterable[tuple[float, np.ndarray]], speed: float) -> Iterator[tuple[float, np.ndarray]]:
@@ -431,7 +447,9 @@ def _saving_on_key(
         if pressed:
             folder = CAPTURES_DIR / datetime.now().strftime("%Y-%m-%d %H-%M-%S")
             saved = history.save(folder)
-            print(f"[{len(saved)} imágenes guardadas en {folder}]", flush=True)
+            removed = prune_captures(CAPTURES_DIR)
+            note = f"; borré {len(removed)} más viejas (quedan las {KEPT_CAPTURES} últimas)" if removed else ""
+            print(f"[{len(saved)} imágenes guardadas en {folder}{note}]", flush=True)
         yield second, frame
 
 

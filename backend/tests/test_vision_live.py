@@ -179,3 +179,17 @@ def test_the_cards_each_side_played_in_the_match_in_progress_are_where_its_follo
 
     assert played_by_side([old, current]) == {"me": (20,), "opponent": (10, 11)}
     assert played_by_side([]) == {"me": (), "opponent": ()}
+
+
+def test_only_the_latest_saved_captures_are_kept(tmp_path):
+    from ranktracker.vision.live import prune_captures
+
+    dated = [f"2026-12-0{day} 22-0{minute}-00" for day in (8, 9) for minute in (1, 2, 3)]
+    for name in [*dated, "05-jugada-del-rival", "99-otros"]:
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "00m01.00s.jpg").write_bytes(b"jpg")
+
+    removed = prune_captures(tmp_path, keep=4)
+
+    assert sorted(path.name for path in removed) == dated[:2]
+    assert sorted(path.name for path in tmp_path.iterdir()) == sorted([*dated[2:], "05-jugada-del-rival", "99-otros"])
