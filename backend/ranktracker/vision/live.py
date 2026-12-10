@@ -27,6 +27,7 @@ from ranktracker.catalog import normalize_for_search
 from ranktracker.latam import Card
 from ranktracker.vision.cards import MatchedCard
 from ranktracker.vision.detector import MatchDetector, new_events
+from ranktracker.vision.field_watch import CombatEvent, Named
 from ranktracker.vision.screen import ScreenState
 from ranktracker.vision.recording import AppRecorder
 from ranktracker.vision.report import format_report
@@ -257,12 +258,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     cards = catalog_cards()
-    record = deal = publish_field = None
+    record = deal = publish_field = combat = None
     if not args.sin_app:
         recording = _app_recording(args.app, args.mazo, args.lista, cards)
         if recording is None:
             return 1
-        record, deal, publish_field = recording
+        record, deal, publish_field, combat = recording
 
     if args.video:
         frames = paced(sample_frames(args.video, args.every), args.velocidad)
@@ -284,7 +285,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     frames = _saving_on_key(frames, FrameHistory(HISTORY_SECONDS))
     print(f"Esperando una Partida... (G guarda las imágenes de los últimos {HISTORY_SECONDS:g} s; Ctrl+C para salir)\n")
     try:
-        watch = _field_watch(cards, publish_field, lambda: played_by_side(detector.matches())) if args.campo else None
+        watch = _field_watch(cards, publish_field, lambda: played_by_side(detector.matches()), combat) if args.campo else None
         follow(frames, detector, lambda line: print(line, flush=True), record, watch, deal)
     except KeyboardInterrupt:
         pass
@@ -298,6 +299,7 @@ def _field_watch(
     cards: list[Card],
     publish: Callable[[dict], None] | None = None,
     played: Callable[[], dict[str, tuple[int, ...]]] = lambda: {"me": (), "opponent": ()},
+    combat: Callable[[CombatEvent], None] | None = None,
 ) -> Callable[[float, np.ndarray, ScreenState], None]:
     """Shows the field as it changes, and hands it to `publish` (the app's live board);
     names followers by their art when it was downloaded, looking first among the cards
@@ -319,11 +321,13 @@ def _field_watch(
 
         def identify(frame, side, follower):
             found = identifier.identify_first(frame, side, follower, tiers(latest[0][side]))
-            return None if found is None else names[found.card_id] + (" (evolucionado)" if found.evolved else "")
+            if found is None:
+                return None
+            return Named(found.card_id, names[found.card_id] + (" (evolucionado)" if found.evolved else ""))
     else:
         print("Sin arte de Cartas: los Seguidores salen sin nombre (descárgalo con python -m ranktracker.vision.art).")
     naming = ThreadPoolExecutor(max_workers=1, thread_name_prefix="naming")
-    watcher = FieldWatcher(FieldReader().read, lambda line: print(line, flush=True), identify, naming.submit, publish)
+    watcher = FieldWatcher(FieldReader().read, lambda line: print(line, flush=True), identify, naming.submit, publish, combat)
     print("Mostrando el campo: [campo mm:ss] cuando cambia; los nombres llegan aparte.")
 
     def observe(second: float, frame: np.ndarray, state: ScreenState) -> None:
@@ -344,7 +348,15 @@ def choose_deck(decks: list[dict], query: str) -> dict | None:
 
 def _app_recording(
     url: str, deck_query: str | None, deck_list_id: int | None, cards: list[Card]
-) -> tuple[Callable[[DetectedMatch, bool], None], Callable[[list[MatchedCard]], None], Callable[[dict], None]] | None:
+) -> (
+    tuple[
+        Callable[[DetectedMatch, bool], None],
+        Callable[[list[MatchedCard]], None],
+        Callable[[dict], None],
+        Callable[[CombatEvent], None],
+    ]
+    | None
+):
     """How to write the detected matches into the app, how to show it the cards dealt
     in the mulligan, and the field; or None (after saying why) when the app cannot be used."""
     http = httpx2.Client(base_url=url, timeout=5.0)
@@ -398,7 +410,10 @@ def _app_recording(
     def field(seen: dict) -> None:
         connected(lambda: recorder.field(seen))
 
-    return record, deal, field
+    def combat(event: CombatEvent) -> None:
+        connected(lambda: recorder.combat(event))
+
+    return record, deal, field, combat
 
 
 def _saving_on_key(

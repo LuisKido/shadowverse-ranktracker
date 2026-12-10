@@ -22,10 +22,16 @@ Player = Literal["me", "opponent"]
 Result = Literal["win", "loss"]
 RecordStatus = Literal["complete", "incomplete", "invalid"]
 # For an evolution or super evolution the event's card is the target follower.
-EventKind = Literal["card_play", "evolve", "super_evolve", "card_added", "opponent_card_added"]
+EventKind = Literal[
+    "card_play", "evolve", "super_evolve", "card_added", "opponent_card_added", "attack", "destroyed", "opponent_destroyed"
+]
 """card_added / opponent_card_added: a card reached my hand / the opponent's hand by an
-effect, in that turn (whoever's it was)."""
+effect, in that turn (whoever's it was).
+attack: the card (a follower of the turn's player) attacked other_card_id, or the leader.
+destroyed / opponent_destroyed: my / the opponent's follower was destroyed in that turn,
+by other_card_id when an attack explains it (ticket 28)."""
 ADDED_KINDS = ("card_added", "opponent_card_added")
+COMBAT_KINDS = ("attack", "destroyed", "opponent_destroyed")
 
 OPENING_HAND_SIZE = 4
 NEUTRAL_CLASS_ID = 0
@@ -104,6 +110,11 @@ class MatchEvent:
     effects: list[str] = field(default_factory=list)
     """What my play did, deduced from card_effects.json ("robaste 1"): only the effects
     that happen just by playing the card, and only for a play that counts."""
+    other_card_id: int | None = None
+    other_card_name: str | None = None
+    """An attack's target, or the follower that destroyed this one (ticket 28)."""
+    at_leader: bool = False
+    """An attack on the leader."""
 
 
 @dataclass(frozen=True)
@@ -229,14 +240,17 @@ class Matches:
         kind: EventKind = "card_play",
         turn: Turn | None = None,
         fusion: FusionState | None = None,
+        other_card_id: int | None = None,
+        at_leader: bool = False,
     ) -> "RecordedEvent":
         """Records an event in `turn` (by default the current one, of whoever owns it).
         An earlier turn corrects what was missed; a later one is rejected. Game rules
         (from which turn one can evolve, at most 2 per match...) are not checked:
         cards bend them."""
-        card = self._catalog.cards_by_id([card_id]).get(card_id)
-        if card is None:
-            raise UnknownCard([card_id])
+        known = self._catalog.cards_by_id([card_id, *([other_card_id] if other_card_id is not None else [])])
+        card = known.get(card_id)
+        if card is None or (other_card_id is not None and other_card_id not in known):
+            raise UnknownCard([each for each in (card_id, other_card_id) if each is not None and each not in known])
         with self._engine.begin() as connection:
             row = self._in_progress(connection, match_id)
             if turn is None:
@@ -253,6 +267,8 @@ class Matches:
                     card_id=card_id,
                     recorded_at=datetime.now(UTC),
                     fusion=fusion,
+                    other_card_id=other_card_id,
+                    at_leader=at_leader,
                 )
             )
         return RecordedEvent(match=self.get(match_id), warnings=warnings)
@@ -267,8 +283,8 @@ class Matches:
         added to a hand: effects can put any card there."""
         if kind == "card_play" and (doubt := play_doubt(card.name, card.cost, turn.number, turn.player, match_row.turn_order)):
             return [Warning(code="costs_more_than_play_points", message=doubt)]
-        if card.is_token or kind in ADDED_KINDS:
-            return []
+        if card.is_token or kind in ADDED_KINDS or kind in COMBAT_KINDS:
+            return []  # combat: followers can be stolen or copied
         if turn.player == "me":
             deck_list = self._decks.deck_list(match_row.deck_list_id)
             if any(entry.card_id == card.card_id for entry in deck_list.cards):
@@ -537,9 +553,18 @@ class Matches:
         return connection.scalar(select(matches.c.id).where(matches.c.closed_at.is_(None)))
 
     def _events(self, connection: Connection, match_id: int, turn_order: TurnOrder) -> list[MatchEvent]:
+        other = cards.alias("other")
         rows = connection.execute(
-            select(match_events, cards.c.name.label("card_name"), cards.c.is_token, cards.c.cost, cards.c.base_card_id)
+            select(
+                match_events,
+                cards.c.name.label("card_name"),
+                cards.c.is_token,
+                cards.c.cost,
+                cards.c.base_card_id,
+                other.c.name.label("other_card_name"),
+            )
             .join(cards, cards.c.card_id == match_events.c.card_id)
+            .outerjoin(other, other.c.card_id == match_events.c.other_card_id)
             .where(match_events.c.match_id == match_id)
             .order_by(match_events.c.id)
         ).all()
@@ -565,6 +590,9 @@ class Matches:
                     doubt=doubt,
                     fusion=row.fusion,
                     effects=[] if doubt else [text for effect in self._effects_of(row) for text in _deduced(effect, generated_names)],
+                    other_card_id=row.other_card_id,
+                    other_card_name=row.other_card_name,
+                    at_leader=row.at_leader,
                 )
             )
         return events

@@ -107,8 +107,11 @@ match_events = Table(
     Column("match_id", Integer, ForeignKey("matches.id"), nullable=False, index=True),
     Column("player", String, nullable=False),  # "me" | "opponent"
     Column("turn_number", Integer, nullable=False),  # per player
-    Column("kind", String, nullable=False),  # "card_play" | "evolve" | "super_evolve" | "card_added" | "opponent_card_added"
+    Column("kind", String, nullable=False),  # matches.EventKind
     Column("card_id", Integer, ForeignKey("cards.card_id"), nullable=False),
+    # An attack's target, or the attacker that destroyed a follower (ticket 28).
+    Column("other_card_id", Integer, ForeignKey("cards.card_id"), nullable=True),
+    Column("at_leader", Boolean, nullable=False, server_default=false()),  # an attack on the leader
     Column("recorded_at", UtcDateTime, nullable=False),
     Column("fusion", String, nullable=True),  # a card with Fusion seen enlarged: ranktracker.fusion
 )

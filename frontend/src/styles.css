@@ -1994,3 +1994,18 @@ textarea:focus-visible {
   color: var(--text-muted);
   font-style: italic;
 }
+
+/* Attacks and destroyed followers deduced from the field (ticket 28). */
+.chip.is-attack {
+  border-left: 3px solid var(--heat-above);
+}
+
+.chip.is-destroyed,
+.chip.is-opponent_destroyed {
+  border-left: 3px solid var(--heat-below);
+  opacity: 0.85;
+}
+
+.chip-target {
+  font-weight: 600;
+}

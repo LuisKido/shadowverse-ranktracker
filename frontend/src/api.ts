@@ -60,8 +60,18 @@ export type RecordStatus = "complete" | "incomplete" | "invalid";
 export type Turn = { player: Player; number: number };
 
 /** card_added / opponent_card_added: a card reached my / the opponent's hand by an effect,
- * in that turn (whoever's it was). */
-export type EventKind = "card_play" | "evolve" | "super_evolve" | "card_added" | "opponent_card_added";
+ * in that turn (whoever's it was). attack: the card attacked other_card_id or the leader;
+ * destroyed / opponent_destroyed: my / the opponent's follower was destroyed, by
+ * other_card_id when an attack explains it (ticket 28). */
+export type EventKind =
+  | "card_play"
+  | "evolve"
+  | "super_evolve"
+  | "card_added"
+  | "opponent_card_added"
+  | "attack"
+  | "destroyed"
+  | "opponent_destroyed";
 
 export type MatchEvent = {
   id: number;
@@ -79,6 +89,11 @@ export type MatchEvent = {
   fusion?: "pending" | "fusion" | "unconfirmed" | null;
   /** What my play did, deduced from card_effects.json ("robaste 1"). */
   effects?: string[];
+  /** An attack's target, or the follower that destroyed this one. */
+  other_card_id?: number | null;
+  other_card_name?: string | null;
+  /** An attack on the leader. */
+  at_leader?: boolean;
 };
 
 export type MulliganCard = { card_id: number; card_name: string; kept: boolean | null };

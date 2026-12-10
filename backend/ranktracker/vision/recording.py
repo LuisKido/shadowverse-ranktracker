@@ -8,6 +8,7 @@ from collections.abc import Callable, Mapping
 from typing import Any, Protocol
 
 from ranktracker.vision.cards import MatchedCard
+from ranktracker.vision.field_watch import CombatEvent
 from ranktracker.vision.plays import DetectedPlay
 from ranktracker.vision.report import PLAYER_LABEL
 from ranktracker.vision.timeline import DetectedMatch, DetectedTurn
@@ -62,6 +63,19 @@ class AppRecorder:
         response = self._http.put("/api/live/field", json=field)
         if response.status_code != 200:
             self._report(("field",), f"No pude mostrar el campo en la app: {_message(response)}")
+
+    def combat(self, event: CombatEvent) -> None:
+        """Record an attack or a destroyed follower that live deduced from the field, in
+        the app's turn in progress (ticket 28)."""
+        if self._match is None:
+            self._log(f"Sin Partida en la app: no registro {event.kind} de {event.name}.")
+            return
+        body = {"card_id": event.card_id, "kind": event.kind, "other_card_id": event.other_card_id, "at_leader": event.at_leader}
+        response = self._http.post(f"/api/matches/{self._match['id']}/events", json=body)
+        if response.status_code != 201:
+            self._log(f"No pude registrar {event.kind} de {event.name}: {_message(response)}")
+            return
+        self._match = response.json()["match"]
 
     def deal(self, cards: list[MatchedCard]) -> None:
         """Show the app the cards dealt while the mulligan is being chosen, so it can show

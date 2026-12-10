@@ -13,13 +13,19 @@ name. A follower that could not be named (an effect covered it) is looked for ag
 every few seconds (ticket 27 of phase 2).
 
 A follower whose numbers change is looked at again: it may have evolved, or be another
-one left where one died. It keeps its name until the new look finds one."""
+one left where one died. It keeps its name until the new look finds one.
+
+Between two settled readings of a turn, the attacks and the followers destroyed are
+deduced (ranktracker.vision.combat, ticket 28). Each is handed on once its followers
+have names; a destroyed one, once it has not come back for a few seconds. A board left
+empty all at once is an animation covering it, not every follower dying."""
 
 from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
 
+from ranktracker.vision.combat import Board, Combat, Unit, deduce
 from ranktracker.vision.field import Field, FieldFollower
 from ranktracker.vision.screen import ScreenState
 
@@ -48,12 +54,33 @@ TURN_STATES = (ScreenState.MY_TURN, ScreenState.OPPONENT_TURN)
 SIDES = {"opponent": "Rival", "me": "Tú"}
 
 
+@dataclass(frozen=True)
+class Named:
+    """What identify found: the card, and how to show it."""
+
+    card_id: int
+    name: str
+
+
+@dataclass(frozen=True)
+class CombatEvent:
+    kind: str
+    """"attack" (card_id attacked other_card_id, or the leader); "destroyed" /
+    "opponent_destroyed" (my / the opponent's card_id was destroyed, by other_card_id)."""
+    card_id: int
+    name: str
+    other_card_id: int | None = None
+    other_name: str | None = None
+    at_leader: bool = False
+
+
 @dataclass(eq=False)
 class _Slot:
     x: int
     attack: int | None
     defense: int | None
     name: str | None = None
+    card_id: int | None = None
     tries: int = 0
     tried_at: float = float("-inf")
     asking: bool = False
@@ -62,18 +89,34 @@ class _Slot:
     """Its name was found with the numbers it shows now."""
 
 
+@dataclass
+class _Waiting:
+    """A deduced event waiting for its followers' names (or, for a destroyed one, to be
+    sure it does not come back)."""
+
+    kind: str
+    side: str
+    slot: _Slot
+    other: _Slot | None
+    since: float
+    at_leader: bool = False
+
+
 class FieldWatcher:
     def __init__(
         self,
         read: Callable[[np.ndarray], Field],
         write: Callable[[str], None],
-        identify: Callable[[np.ndarray, str, FieldFollower], str | None] | None = None,
+        identify: Callable[[np.ndarray, str, FieldFollower], Named | str | None] | None = None,
         submit: Callable[[Callable[[], None]], object] | None = None,
         publish: Callable[[dict], None] | None = None,
+        combat: Callable[[CombatEvent], None] | None = None,
     ) -> None:
-        """identify: the name of a follower on a frame, or None; submit: runs a job
-        (identify can take a second), by default right away; publish: gets each field
-        shown, and again when a name arrives, as the app's live field takes it."""
+        """identify: which card a follower on a frame is (a bare name has no card, so it
+        takes no part in combat events), or None; submit: runs a job (identify can take
+        a second), by default right away; publish: gets each field shown, and again when
+        a name arrives, as the app's live field takes it; combat: gets each attack and
+        destroyed follower."""
         self._read = read
         self._publish = publish
         self._named_since_published = False
@@ -87,6 +130,10 @@ class FieldWatcher:
         self._gone: dict[str, list[tuple[float, _Slot]]] = {side: [] for side in SIDES}
         self._leaders: dict[str, int | None] = {side: None for side in SIDES}
         self._shown: tuple | None = None
+        self._combat = combat
+        self._turn: ScreenState | None = None
+        self._baseline: Board | None = None
+        self._waiting: list[_Waiting] = []
 
     def observe(self, second: float, frame: np.ndarray, state: ScreenState) -> None:
         if self._named_since_published and self._shown is not None:
@@ -96,6 +143,10 @@ class FieldWatcher:
         if state not in TURN_STATES:
             self._pending, self._pending_count = None, 0
             return
+        if state != self._turn:
+            if self._turn is not None:
+                self._hand_on(second, turn_over=True)
+            self._turn, self._baseline = state, None
         field = self._read(frame)
         key = _key(field)
         if key == self._pending:
@@ -105,8 +156,10 @@ class FieldWatcher:
         needed = VANISH_STABLE_READS if self._vanishing(field) else STABLE_READS
         if self._pending_count == needed:
             self._settle(second, frame, field)
+            self._fight(second, state)
         elif self._pending_count > needed:
             self._retry(second, frame)
+        self._hand_on(second)
         if self._shown is not None and self._published_at is not None and second - self._published_at >= REPUBLISH_SECONDS:
             self._send(second)
 
@@ -140,6 +193,68 @@ class FieldWatcher:
             self._write(self._line(second))
             self._named_since_published = False
             self._send(second)
+
+    def _fight(self, second: float, state: ScreenState) -> None:
+        """Deduce what happened since the last settled reading of this turn."""
+        now = self._board()
+        if not (now.opponent or now.me) and self._baseline is not None and (self._baseline.opponent or self._baseline.me):
+            return  # all gone at once: an animation covers the board; compare with what comes back
+        before, self._baseline = self._baseline, now
+        if before is None or self._combat is None:
+            return
+        turn_side = "me" if state == ScreenState.MY_TURN else "opponent"
+        combat = deduce(before, now, turn_side)
+        if not combat.clear:
+            self._write("[campo] Cambios que no explica un único Ataque: no registro Ataques")
+        self._wait_for(second, turn_side, combat)
+
+    def _wait_for(self, second: float, turn_side: str, combat: Combat) -> None:
+        side_of = {slot: side for side in SIDES for slot in self._slots[side]}
+        side_of.update({slot: side for side in SIDES for _, slot in self._gone[side]})
+        for attack in combat.attacks:
+            self._waiting.append(_Waiting("attack", turn_side, attack.attacker, attack.target, second, attack.target is None))
+        for destroyed in combat.destroyed:
+            side = side_of.get(destroyed.key, turn_side)
+            self._waiting.append(_Waiting("destroyed" if side == "me" else "opponent_destroyed", side, destroyed.key, destroyed.by, second))
+
+    def _hand_on(self, second: float, turn_over: bool = False) -> None:
+        """Hands on the deduced events that are ready; at the end of the turn, all of them."""
+        if not self._waiting:
+            return
+        on_field = {slot for side in SIDES for slot in self._slots[side]}
+        waiting = []
+        for event in self._waiting:
+            if event.kind != "attack" and event.slot in on_field:
+                continue  # it came back: it was not destroyed
+            settled = event.kind == "attack" or turn_over or second - event.since >= GONE_SECONDS
+            named = event.slot.card_id is not None and (event.other is None or event.other.card_id is not None)
+            if settled and named:
+                self._emit(event)
+            elif turn_over and event.slot.card_id is not None and event.kind != "attack":
+                self._emit(_Waiting(event.kind, event.side, event.slot, None, event.since))  # its cause has no name
+            elif turn_over:
+                self._write(f"[campo] Sin nombre, no lo registro: {_describe(event)}")
+            else:
+                waiting.append(event)
+        self._waiting = waiting
+
+    def _emit(self, event: _Waiting) -> None:
+        other = event.other
+        self._combat(
+            CombatEvent(
+                event.kind,
+                event.slot.card_id,
+                event.slot.name,
+                other_card_id=other.card_id if other else None,
+                other_name=other.name if other else None,
+                at_leader=event.at_leader,
+            )
+        )
+        self._write(f"[campo] {_describe(event)}")
+
+    def _board(self) -> Board:
+        units = lambda side: tuple(Unit(slot, slot.attack, slot.defense) for slot in self._slots[side])
+        return Board(units("opponent"), units("me"), self._leaders["opponent"], self._leaders["me"])
 
     def _send(self, second: float) -> None:
         if self._publish is None:
@@ -191,11 +306,16 @@ class FieldWatcher:
 
     @staticmethod
     def _back(gone: list[tuple[float, _Slot]], follower: FieldFollower) -> _Slot | None:
-        """The follower that left a moment ago and this one is, if any: same numbers, near."""
+        """The follower that left a moment ago and this one is, if any: near, with the same
+        attack and no more defense (it may have been damaged while the board was covered)."""
         near = [
-            (abs(slot.x - follower.x), index)
+            (abs(slot.x - follower.x) + OTHER_DEFENSE_COST * (slot.defense != follower.defense), index)
             for index, (_, slot) in enumerate(gone)
-            if (slot.attack, slot.defense) == (follower.attack, follower.defense) and abs(slot.x - follower.x) <= SAME_FOLLOWER_X
+            if slot.attack == follower.attack
+            and slot.defense is not None
+            and follower.defense is not None
+            and follower.defense <= slot.defense
+            and abs(slot.x - follower.x) <= SAME_FOLLOWER_X
         ]
         if not near:
             return None
@@ -212,10 +332,11 @@ class FieldWatcher:
             try:
                 if not any(slot is shown for shown in self._slots[side]):
                     return  # it left the field while waiting: looking for it would hold up the rest
-                name = identify(still, side, follower)
-                if name is None or (slot.attack, slot.defense) != (follower.attack, follower.defense):
+                found = identify(still, side, follower)
+                if found is None or (slot.attack, slot.defense) != (follower.attack, follower.defense):
                     return  # not found, or its numbers changed meanwhile: it will be looked at again
-                slot.confirmed = True
+                name, card_id = (found, None) if isinstance(found, str) else (found.name, found.card_id)
+                slot.confirmed, slot.card_id = True, card_id
                 if name != slot.name:
                     slot.name = name
                     self._named_since_published = True
@@ -232,6 +353,13 @@ class FieldWatcher:
             slots = " · ".join(f"{slot.name or '?'} {_number(slot.attack)}/{_number(slot.defense)}" for slot in self._slots[side])
             parts.append(f"{label} (líder {_number(self._leaders[side])}): {slots or '—'}")
         return f"[campo {minutes:02d}:{seconds:02d}] " + " | ".join(parts)
+
+
+def _describe(event: _Waiting) -> str:
+    name = lambda slot: slot.name or "?"
+    if event.kind == "attack":
+        return f"Ataque: {name(event.slot)} → {'líder' if event.at_leader else name(event.other)}"
+    return f"Destruido: {name(event.slot)}" + (f" (por {name(event.other)})" if event.other else "")
 
 
 def _key(field: Field) -> tuple:

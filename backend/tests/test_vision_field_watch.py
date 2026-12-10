@@ -305,3 +305,120 @@ def test_a_follower_whose_numbers_change_is_looked_at_again_until_found():
     watch.show(field(me=[(900, 4, 4)]), times=1, second=61.0 + NAME_RETRY_SECONDS)
 
     assert watch.lines[-1] == "[campo] Tú: Lishenna (evolucionado)"
+
+
+# --- Attacks and destroyed followers (ticket 28) ---------------------------------------
+
+from ranktracker.vision.field_watch import CombatEvent, Named  # noqa: E402
+
+OPPONENT_TURN = ScreenState.OPPONENT_TURN
+
+
+class Fight:
+    """A watcher whose followers are named by their side and place, with card ids."""
+
+    def __init__(self, names):
+        self.lines: list[str] = []
+        self.events: list[CombatEvent] = []
+        self.names = names  # (side, x) -> Named
+
+        def identify(frame, side, follower):
+            return self.names.get((side, follower.x))
+
+        self.watcher = FieldWatcher(
+            read=lambda frame: frame, write=self.lines.append, identify=identify, combat=self.events.append
+        )
+
+    def show(self, seen, times=3, state=TURN, second=60.0):
+        for _ in range(times):
+            self.watcher.observe(second, seen, state)
+
+
+LISHENNA, DEVOTA, ODIN = Named(1, "Lishenna"), Named(2, "Devota"), Named(3, "Odin")
+
+
+def test_an_attack_between_two_named_followers_is_recorded():
+    fight = Fight({("me", 900): LISHENNA, ("opponent", 900): DEVOTA})
+    fight.show(field(opponent=[(900, 3, 3)], me=[(900, 2, 4)]))
+
+    fight.show(field(opponent=[(900, 3, 1)], me=[(900, 2, 1)]))
+
+    assert fight.events == [CombatEvent("attack", 1, "Lishenna", other_card_id=2, other_name="Devota")]
+    assert "[campo] Ataque: Lishenna → Devota" in fight.lines
+
+
+def test_an_attack_on_my_leader_in_the_opponents_turn_is_recorded():
+    fight = Fight({("opponent", 900): ODIN})
+    fight.show(field(opponent=[(900, 7, 5)], leaders=(20, 18)), state=OPPONENT_TURN)
+
+    fight.show(field(opponent=[(900, 7, 5)], leaders=(20, 11)), state=OPPONENT_TURN)
+
+    assert fight.events == [CombatEvent("attack", 3, "Odin", at_leader=True)]
+    assert "[campo] Ataque: Odin → líder" in fight.lines
+
+
+def test_a_follower_killed_in_an_attack_is_recorded_once_it_does_not_come_back():
+    fight = Fight({("me", 900): LISHENNA, ("opponent", 900): DEVOTA})
+    fight.show(field(opponent=[(900, 3, 2)], me=[(900, 2, 4)]), second=60.0)
+
+    fight.show(field(me=[(900, 2, 1)]), times=VANISH_STABLE_READS, second=61.0)
+    assert [event.kind for event in fight.events] == ["attack"]
+
+    fight.show(field(me=[(900, 2, 1)]), times=1, second=61.0 + GONE_SECONDS + 0.1)
+    assert fight.events[1:] == [CombatEvent("opponent_destroyed", 2, "Devota", other_card_id=1, other_name="Lishenna")]
+    assert "[campo] Destruido: Devota (por Lishenna)" in fight.lines
+
+
+def test_the_end_of_the_turn_records_the_followers_destroyed_right_away():
+    fight = Fight({("me", 900): LISHENNA, ("opponent", 900): DEVOTA})
+    fight.show(field(opponent=[(900, 3, 2)], me=[(900, 2, 4)]), second=60.0)
+    fight.show(field(me=[(900, 2, 1)]), times=VANISH_STABLE_READS, second=61.0)
+
+    fight.show(field(me=[(900, 2, 1)]), times=1, state=OPPONENT_TURN, second=62.0)
+
+    assert [event.kind for event in fight.events] == ["attack", "opponent_destroyed"]
+
+
+def test_an_attack_waits_for_its_followers_names():
+    names = {("opponent", 900): DEVOTA}
+    fight = Fight(names)
+    fight.show(field(opponent=[(900, 3, 3)], me=[(900, 2, 4)]), second=60.0)
+    fight.show(field(opponent=[(900, 3, 1)], me=[(900, 2, 1)]), second=61.0)
+    assert fight.events == []
+
+    names[("me", 900)] = LISHENNA  # found on a retry
+    fight.show(field(opponent=[(900, 3, 1)], me=[(900, 2, 1)]), times=1, second=61.0 + NAME_RETRY_SECONDS)
+
+    assert fight.events == [CombatEvent("attack", 1, "Lishenna", other_card_id=2, other_name="Devota")]
+
+
+def test_an_attack_whose_follower_is_never_named_is_only_written():
+    fight = Fight({("opponent", 900): DEVOTA})
+    fight.show(field(opponent=[(900, 3, 3)], me=[(900, 2, 4)]))
+    fight.show(field(opponent=[(900, 3, 1)], me=[(900, 2, 1)]))
+
+    fight.show(field(opponent=[(900, 3, 1)], me=[(900, 2, 1)]), times=1, state=OPPONENT_TURN)
+
+    assert fight.events == []
+    assert "[campo] Sin nombre, no lo registro: Ataque: ? → Devota" in fight.lines
+
+
+def test_a_board_covered_by_an_animation_is_not_taken_for_every_follower_dying():
+    fight = Fight({("me", 900): LISHENNA, ("opponent", 900): DEVOTA})
+    fight.show(field(opponent=[(900, 3, 3)], me=[(900, 2, 4)]), second=60.0)
+
+    fight.show(field(), times=VANISH_STABLE_READS, second=61.0)  # a super evolution covers the board
+    fight.show(field(opponent=[(900, 3, 1)], me=[(905, 2, 1)]), second=64.0)  # it attacked meanwhile
+    fight.show(field(opponent=[(900, 3, 1)], me=[(905, 2, 1)]), times=1, state=OPPONENT_TURN, second=65.0)
+
+    assert fight.events == [CombatEvent("attack", 1, "Lishenna", other_card_id=2, other_name="Devota")]
+
+
+def test_changes_no_single_set_of_attacks_explains_are_only_written():
+    fight = Fight({("opponent", 900): DEVOTA, ("me", 788): LISHENNA, ("me", 1012): ODIN})
+    fight.show(field(opponent=[(900, 1, 3)], me=[(788, 2, 2), (1012, 2, 2)], leaders=(20, 20)))
+
+    fight.show(field(opponent=[(900, 1, 3)], me=[(788, 2, 2), (1012, 2, 2)], leaders=(18, 20)))
+
+    assert fight.events == []
+    assert "[campo] Cambios que no explica un único Ataque: no registro Ataques" in fight.lines

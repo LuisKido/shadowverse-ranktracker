@@ -25,6 +25,33 @@ function events(server: ReturnType<typeof fakeMatchServer>) {
 }
 
 describe("TurnLog", () => {
+  it("shows who attacked whom and which followers were destroyed, and by whom", async () => {
+    const server = fakeMatchServer();
+    await server.detectorStarts("first");
+    await server.api.recordEvent(server.current!.id, PHILDAU);
+    const [base] = server.current!.events;
+    const match = {
+      ...server.current!,
+      events: [
+        { ...base, id: 1, kind: "attack" as const, card_name: "Lishenna", other_card_id: 2, other_card_name: "Devota del Lazo", at_leader: false },
+        { ...base, id: 2, kind: "attack" as const, card_name: "Odin", other_card_id: null, other_card_name: null, at_leader: true },
+        { ...base, id: 3, kind: "opponent_destroyed" as const, card_name: "Devota del Lazo", other_card_id: 1, other_card_name: "Lishenna", at_leader: false },
+        { ...base, id: 4, kind: "destroyed" as const, card_name: "Lancero", other_card_id: null, other_card_name: null, at_leader: false },
+      ],
+    };
+
+    render(<TurnLog match={match} warnings={new Map()} />);
+
+    const chips = within(screen.getByRole("list", { name: "Tu Turno 1" })).getAllByRole("listitem");
+    expect(chips.map((chip) => chip.textContent)).toEqual([
+      "Ataque · Lishenna → Devota del Lazo",
+      "Ataque · Odin → líder",
+      "Destruido del Rival · Devota del Lazo (por Lishenna)",
+      "Destruido · Lancero",
+    ]);
+    expect(chips[0]).toHaveClass("is-attack");
+  });
+
   it("flags a play that costs more than the player's play points, with why", async () => {
     const server = fakeMatchServer();
     await server.detectorStarts("first");

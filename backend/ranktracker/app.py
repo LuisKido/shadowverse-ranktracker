@@ -8,7 +8,7 @@ from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, Query, Request
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel, StringConstraints, model_validator
 from sqlalchemy import create_engine
 
 from ranktracker.card_thumbs import THUMBS_DIR, CardThumbnails
@@ -72,6 +72,19 @@ class NewEventBody(BaseModel):
     seen: bool = False
     """live saw it on screen (rather than the player recording it): a card with Fusion
     seen enlarged may not have been played (ranktracker.fusion)."""
+    other_card_id: int | None = None
+    """An attack's target, or the follower that destroyed this one (ticket 28)."""
+    at_leader: bool = False
+
+    @model_validator(mode="after")
+    def _one_target(self) -> "NewEventBody":
+        if self.kind == "attack" and (self.other_card_id is None) == (not self.at_leader):
+            raise ValueError("an attack has a target follower or the leader, not both")
+        if self.at_leader and self.kind != "attack":
+            raise ValueError("only an attack can be at the leader")
+        if self.other_card_id is not None and self.kind not in ("attack", "destroyed", "opponent_destroyed"):
+            raise ValueError("only attacks and destroyed followers have another card")
+        return self
 
 
 class TagBody(BaseModel):
@@ -315,7 +328,7 @@ def create_app(
         turn = Turn(player=body.turn.player, number=body.turn.number) if body.turn else None
         card = catalog.cards_by_id([body.card_id]).get(body.card_id)
         if not body.seen or body.kind != "card_play" or card is None:
-            return matches.record_event(match_id, body.card_id, body.kind, turn)
+            return matches.record_event(match_id, body.card_id, body.kind, turn, other_card_id=body.other_card_id, at_leader=body.at_leader)
         field = live_field.current()
         player = turn.player if turn else matches.get(match_id).current_turn.player
         fusion = fusion_check.judge(card, player, field)

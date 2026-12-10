@@ -20,6 +20,9 @@ const KIND_PREFIX: Record<EventKind, string> = {
   super_evolve: "Superevolución · ",
   card_added: "A tu mano · ",
   opponent_card_added: "A la mano del Rival · ",
+  attack: "Ataque · ",
+  destroyed: "Destruido · ",
+  opponent_destroyed: "Destruido del Rival · ",
 };
 
 /** What the detector records besides plays and evolutions, to fix by hand what it missed. */
@@ -318,6 +321,10 @@ export function TurnLog({
                     {event.fusion === "fusion" && <span className="chip-kind">Fusión · </span>}
                     <CardArt cardId={event.card_id} />
                     {event.card_name}
+                    {event.kind === "attack" && <span className="chip-target"> → {event.at_leader ? "líder" : event.other_card_name}</span>}
+                    {(event.kind === "destroyed" || event.kind === "opponent_destroyed") && event.other_card_name && (
+                      <span className="muted"> (por {event.other_card_name})</span>
+                    )}
                     {event.fusion === "pending" && <span className="muted"> …</span>}
                     {event.effects && event.effects.length > 0 && (
                       <span className="chip-effects muted" title="Deducido de lo que hace la Carta (card_effects.json)">

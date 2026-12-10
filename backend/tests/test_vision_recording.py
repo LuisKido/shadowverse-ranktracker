@@ -393,3 +393,25 @@ def test_a_card_with_fusion_seen_enlarged_is_sent_as_seen_so_the_app_checks_it(c
 
     [event] = current(client)["events"]
     assert event["fusion"] == "unconfirmed"  # no field from live in this test: it cannot be told
+
+
+def test_attacks_and_destroyed_followers_live_deduces_are_recorded_in_the_turn_in_progress(client, recorder):
+    from ranktracker.vision.field_watch import CombatEvent
+
+    recorder.sync(detected(turns=[("me", 1, 10.0)]))
+
+    recorder.combat(CombatEvent("attack", PHILDAU, "Phildau", other_card_id=OTOHIME_FAN, other_name="Fan"))
+    recorder.combat(CombatEvent("opponent_destroyed", OTOHIME_FAN, "Fan", other_card_id=PHILDAU, other_name="Phildau"))
+
+    assert [(event["kind"], event["card_id"], event["other_card_id"], event["turn_number"]) for event in current(client)["events"]] == [
+        ("attack", PHILDAU, OTOHIME_FAN, 1),
+        ("opponent_destroyed", OTOHIME_FAN, PHILDAU, 1),
+    ]
+
+
+def test_an_attack_with_no_match_in_the_app_is_only_written(client, recorder, log):
+    from ranktracker.vision.field_watch import CombatEvent
+
+    recorder.combat(CombatEvent("attack", PHILDAU, "Phildau", at_leader=True))
+
+    assert any("no registro" in line for line in log)
