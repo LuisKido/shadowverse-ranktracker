@@ -66,3 +66,18 @@ Entre dos lecturas asentadas del mismo Turno, solo ataca el jugador del Turno (`
 - Dos Seguidores con los mismos números que pudieron atacar al líder: dudoso, no se registra.
 - Efectos que dañan a la vez que un Ataque: dudoso.
 - Daño de Bane (veneno) u otros que matan sin restar defensa exacta: se explica como muerte sin Ataque.
+
+## Arreglos tras la Partida #62 (2026-12-09)
+
+Luis: "no se están registrando los ataques que hago yo". En la Partida #62 pasaba esto:
+
+- **El resultado de un Ataque se ve cuando ya empezó el otro Turno.** Atacas, terminas el Turno y los números recién se asientan en el Turno del Rival. Antes, al cambiar de Turno se descartaba la comparación, y así se perdieron los Ataques de Lishenna y de Odin. Ahora la primera comparación de un Turno sigue siendo del Turno anterior, y el tablero se vuelve a leer al cambiar de Turno.
+- **Los eventos se registraban en el Turno en curso de la app.** Por eso el Ataque de Sham-Nacha aparecía en "Tu Turno 3". Ahora cada evento dice de quién era el Turno, y la app lo guarda en ese Turno.
+- **Un amuleto corre a los Seguidores de lugar.** Eudie pasó de x=966 a x=626 y quedó "destruida". Ahora los Seguidores se emparejan respetando su orden en el campo: uno con los mismos números sigue siendo el mismo, aunque se haya movido lejos.
+- **Lecturas con números ilegibles** (tapados por una animación) ya no se comparan. Se espera la próxima lectura legible, y desaparecen los avisos de "Cambios que no explica…" que esto causaba.
+- **Dos Seguidores iguales** (dos Rulenye 5/5): si cualquiera de los dos pudo atacar, es la misma Carta atacando, y se registra.
+- **Un tablero que queda vacío** durante 5 s ya no es una animación: sus Seguidores fueron destruidos (Sham-Nacha, por Soprano Devastadora).
+
+Con las capturas de la Partida, ahora salen Eudie → Devota (sin la falsa muerte de Eudie) y los dos Ataques de Rulenye → líder.
+
+Pendiente: un Seguidor tuyo 7/5 con otra cara no tiene nombre (no es Odin). Mientras no lo tenga, sus combates solo van a la consola.

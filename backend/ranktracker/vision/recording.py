@@ -71,6 +71,10 @@ class AppRecorder:
             self._log(f"Sin Partida en la app: no registro {event.kind} de {event.name}.")
             return
         body = {"card_id": event.card_id, "kind": event.kind, "other_card_id": event.other_card_id, "at_leader": event.at_leader}
+        turns = self._match["turns"]
+        if event.player is not None and turns and turns[-1]["player"] != event.player and len(turns) > 1:
+            # It happened in the turn before: its result showed once the next had begun.
+            body["turn"] = turns[-2]
         response = self._http.post(f"/api/matches/{self._match['id']}/events", json=body)
         if response.status_code != 201:
             self._log(f"No pude registrar {event.kind} de {event.name}: {_message(response)}")

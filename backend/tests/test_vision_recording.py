@@ -415,3 +415,17 @@ def test_an_attack_with_no_match_in_the_app_is_only_written(client, recorder, lo
     recorder.combat(CombatEvent("attack", PHILDAU, "Phildau", at_leader=True))
 
     assert any("no registro" in line for line in log)
+
+
+def test_a_combat_event_is_recorded_in_the_turn_it_happened_in_even_once_the_next_began(client, recorder):
+    from ranktracker.vision.field_watch import CombatEvent
+
+    recorder.sync(detected(turns=[("opponent", 1, 10.0), ("me", 1, 20.0)], turn_order="second"))
+
+    recorder.combat(CombatEvent("attack", OTOHIME_FAN, "Fan", at_leader=True, player="opponent"))
+    recorder.combat(CombatEvent("opponent_destroyed", OTOHIME_FAN, "Fan", player="me"))
+
+    assert [(event["kind"], event["player"], event["turn_number"]) for event in current(client)["events"]] == [
+        ("attack", "opponent", 1),
+        ("opponent_destroyed", "me", 1),
+    ]

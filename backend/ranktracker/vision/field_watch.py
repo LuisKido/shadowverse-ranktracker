@@ -18,7 +18,11 @@ one left where one died. It keeps its name until the new look finds one.
 Between two settled readings of a turn, the attacks and the followers destroyed are
 deduced (ranktracker.vision.combat, ticket 28). Each is handed on once its followers
 have names; a destroyed one, once it has not come back for a few seconds. A board left
-empty all at once is an animation covering it, not every follower dying."""
+empty all at once is an animation covering it, not every follower dying, unless it stays
+empty. A reading with numbers it could not read is not compared. The result of the last
+attacks of a turn often settles once the next turn has begun: the first comparison of a
+turn is still the previous one's. Followers keep their order on the field, so one that
+moved aside (an amulet took a place) and shows the same numbers is the same one."""
 
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -72,6 +76,8 @@ class CombatEvent:
     other_card_id: int | None = None
     other_name: str | None = None
     at_leader: bool = False
+    player: str | None = None
+    """Whose turn it happened in: "me" or "opponent"."""
 
 
 @dataclass(eq=False)
@@ -100,6 +106,7 @@ class _Waiting:
     other: _Slot | None
     since: float
     at_leader: bool = False
+    turn_side: str | None = None
 
 
 class FieldWatcher:
@@ -133,6 +140,8 @@ class FieldWatcher:
         self._combat = combat
         self._turn: ScreenState | None = None
         self._baseline: Board | None = None
+        self._baseline_side: str | None = None  # whose turn the baseline was read in
+        self._covered_since: float | None = None  # the board went empty all at once then
         self._waiting: list[_Waiting] = []
 
     def observe(self, second: float, frame: np.ndarray, state: ScreenState) -> None:
@@ -146,7 +155,8 @@ class FieldWatcher:
         if state != self._turn:
             if self._turn is not None:
                 self._hand_on(second, turn_over=True)
-            self._turn, self._baseline = state, None
+            self._turn = state
+            self._pending = None  # read the board again: from then on, it is the new turn's
         field = self._read(frame)
         key = _key(field)
         if key == self._pending:
@@ -159,6 +169,8 @@ class FieldWatcher:
             self._fight(second, state)
         elif self._pending_count > needed:
             self._retry(second, frame)
+            if self._covered_since is not None and second - self._covered_since >= GONE_SECONDS:
+                self._fight(second, state, still_empty=True)
         self._hand_on(second)
         if self._shown is not None and self._published_at is not None and second - self._published_at >= REPUBLISH_SECONDS:
             self._send(second)
@@ -194,15 +206,24 @@ class FieldWatcher:
             self._named_since_published = False
             self._send(second)
 
-    def _fight(self, second: float, state: ScreenState) -> None:
-        """Deduce what happened since the last settled reading of this turn."""
+    def _fight(self, second: float, state: ScreenState, still_empty: bool = False) -> None:
+        """Deduce what happened since the last settled reading compared."""
         now = self._board()
-        if not (now.opponent or now.me) and self._baseline is not None and (self._baseline.opponent or self._baseline.me):
-            return  # all gone at once: an animation covers the board; compare with what comes back
-        before, self._baseline = self._baseline, now
+        if _unreadable(now):
+            return  # compare what comes next with the last reading that could be read
+        emptied = not (now.opponent or now.me) and self._baseline is not None and (self._baseline.opponent or self._baseline.me)
+        if emptied and not still_empty:
+            # All gone at once: an animation covers the board; compare with what comes back,
+            # or with the empty board if it stays so.
+            if self._covered_since is None:
+                self._covered_since = second
+            return
+        self._covered_since = None
+        side_now = "me" if state == ScreenState.MY_TURN else "opponent"
+        before, turn_side = self._baseline, self._baseline_side
+        self._baseline, self._baseline_side = now, side_now
         if before is None or self._combat is None:
             return
-        turn_side = "me" if state == ScreenState.MY_TURN else "opponent"
         combat = deduce(before, now, turn_side)
         if not combat.clear:
             self._write("[campo] Cambios que no explica un único Ataque: no registro Ataques")
@@ -212,10 +233,13 @@ class FieldWatcher:
         side_of = {slot: side for side in SIDES for slot in self._slots[side]}
         side_of.update({slot: side for side in SIDES for _, slot in self._gone[side]})
         for attack in combat.attacks:
-            self._waiting.append(_Waiting("attack", turn_side, attack.attacker, attack.target, second, attack.target is None))
+            self._waiting.append(
+                _Waiting("attack", turn_side, attack.attacker, attack.target, second, attack.target is None, turn_side)
+            )
         for destroyed in combat.destroyed:
             side = side_of.get(destroyed.key, turn_side)
-            self._waiting.append(_Waiting("destroyed" if side == "me" else "opponent_destroyed", side, destroyed.key, destroyed.by, second))
+            kind = "destroyed" if side == "me" else "opponent_destroyed"
+            self._waiting.append(_Waiting(kind, side, destroyed.key, destroyed.by, second, turn_side=turn_side))
 
     def _hand_on(self, second: float, turn_over: bool = False) -> None:
         """Hands on the deduced events that are ready; at the end of the turn, all of them."""
@@ -231,7 +255,7 @@ class FieldWatcher:
             if settled and named:
                 self._emit(event)
             elif turn_over and event.slot.card_id is not None and event.kind != "attack":
-                self._emit(_Waiting(event.kind, event.side, event.slot, None, event.since))  # its cause has no name
+                self._emit(_Waiting(event.kind, event.side, event.slot, None, event.since, turn_side=event.turn_side))  # its cause has no name
             elif turn_over:
                 self._write(f"[campo] Sin nombre, no lo registro: {_describe(event)}")
             else:
@@ -248,12 +272,13 @@ class FieldWatcher:
                 other_card_id=other.card_id if other else None,
                 other_name=other.name if other else None,
                 at_leader=event.at_leader,
+                player=event.turn_side,
             )
         )
         self._write(f"[campo] {_describe(event)}")
 
     def _board(self) -> Board:
-        units = lambda side: tuple(Unit(slot, slot.attack, slot.defense) for slot in self._slots[side])
+        units = lambda side: tuple(Unit(slot, slot.attack, slot.defense, slot.card_id) for slot in self._slots[side])
         return Board(units("opponent"), units("me"), self._leaders["opponent"], self._leaders["me"])
 
     def _send(self, second: float) -> None:
@@ -273,17 +298,8 @@ class FieldWatcher:
     def _follow(
         self, second: float, frame: np.ndarray, side: str, old: list[_Slot], followers: list[FieldFollower]
     ) -> list[_Slot]:
-        pairs = sorted(
-            (_cost(slot, follower), i, j)
-            for i, slot in enumerate(old)
-            for j, follower in enumerate(followers)
-            if abs(slot.x - follower.x) <= SAME_FOLLOWER_X
-        )
-        taken_old, matched = set(), {}
-        for _, i, j in pairs:
-            if i not in taken_old and j not in matched:
-                taken_old.add(i)
-                matched[j] = old[i]
+        matched = {j: old[i] for i, j in _align(old, followers)}
+        taken_old = {i for i, slot in enumerate(old) if any(slot is kept for kept in matched.values())}
         gone = [(left, slot) for left, slot in self._gone[side] if second - left <= GONE_SECONDS]
         gone += [(second, slot) for i, slot in enumerate(old) if i not in taken_old]
         slots, ask = [], []
@@ -292,7 +308,7 @@ class FieldWatcher:
             if slot is None:
                 slot = _Slot(follower.x, follower.attack, follower.defense)
                 ask.append(slot)
-            elif (slot.attack, slot.defense) != (follower.attack, follower.defense):
+            elif (slot.attack, slot.defense) != (follower.attack, follower.defense) or abs(slot.x - follower.x) > SAME_FOLLOWER_X:
                 slot.confirmed, slot.tries, slot.tried_at = False, 0, float("-inf")
                 ask.append(slot)
             slot.x, slot.attack, slot.defense = follower.x, follower.attack, follower.defense
@@ -353,6 +369,33 @@ class FieldWatcher:
             slots = " · ".join(f"{slot.name or '?'} {_number(slot.attack)}/{_number(slot.defense)}" for slot in self._slots[side])
             parts.append(f"{label} (líder {_number(self._leaders[side])}): {slots or '—'}")
         return f"[campo {minutes:02d}:{seconds:02d}] " + " | ".join(parts)
+
+
+def _align(old: list[_Slot], followers: list[FieldFollower]) -> list[tuple[int, int]]:
+    """Which old slot each follower is, keeping their order on the field: as many as can
+    be, then the closest. A pair is the same follower when it is near, or when it shows
+    the same numbers (it moved aside)."""
+    allowed = lambda slot, follower: abs(slot.x - follower.x) <= SAME_FOLLOWER_X or (
+        None not in (slot.attack, slot.defense) and (slot.attack, slot.defense) == (follower.attack, follower.defense)
+    )
+    # best[i][j]: (matches, -cost, pairs) aligning old[i:] with followers[j:]
+    best = [[(0, 0.0, ())] * (len(followers) + 1) for _ in range(len(old) + 1)]
+    for i in range(len(old) - 1, -1, -1):
+        for j in range(len(followers) - 1, -1, -1):
+            options = [best[i + 1][j], best[i][j + 1]]
+            if allowed(old[i], followers[j]):
+                matches, cost, pairs = best[i + 1][j + 1]
+                options.append((matches + 1, cost - _cost(old[i], followers[j]), ((i, j), *pairs)))
+            best[i][j] = max(options, key=lambda option: option[:2])
+    return list(best[0][0][2])
+
+
+def _unreadable(board: Board) -> bool:
+    return (
+        board.opponent_leader is None
+        or board.my_leader is None
+        or any(None in (unit.attack, unit.defense) for unit in (*board.opponent, *board.me))
+    )
 
 
 def _describe(event: _Waiting) -> str:

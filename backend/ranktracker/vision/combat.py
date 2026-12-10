@@ -9,7 +9,8 @@ turn it is attacks, each follower at most once between two readings.
 Every way of assigning the turn player's followers to a target (one of the other side's,
 the leader, or none) is tried. A follower can also die by an effect, so among the
 assignments that explain every change, those leaving the fewest deaths without an attack
-win; the attacks are kept only when exactly one does. A follower that grew (evolved, buffed) or arrived is left out of
+win; the attacks are kept only when exactly one does, or when all that do are the same
+cards doing the same (two alike followers, either of which attacked). A follower that grew (evolved, buffed) or arrived is left out of
 combat; one whose numbers could not be read makes the comparison unclear. A follower
 that is gone was destroyed: by the follower it fought, when the attacks explain it."""
 
@@ -26,6 +27,8 @@ class Unit:
     """Who it is from one reading to the next (the field watcher's slot)."""
     attack: int | None
     defense: int | None
+    card: Hashable | None = None
+    """Which card it is, when known: followers of the same card are alike."""
 
 
 @dataclass(frozen=True)
@@ -89,7 +92,12 @@ def deduce(before: Board, after: Board, turn_side: str) -> Combat:
     if explanations:
         unexplained = [_deaths_without_attack(dict(zip((unit.key for unit in attackers), targets)), gone) for targets in explanations]
         explanations = [targets for targets, count in zip(explanations, unexplained) if count == min(unexplained)]
-    if len(explanations) != 1:
+    card_of = {unit.key: unit.key if unit.card is None else ("card", unit.card) for unit in (*ours, *theirs)}
+    card_of[LEADER], card_of[None] = LEADER, None
+    alike = lambda targets: sorted(
+        (repr(card_of[unit.key]), repr(card_of[target])) for unit, target in zip(attackers, targets) if target is not None
+    )
+    if not explanations or any(alike(targets) != alike(explanations[0]) for targets in explanations):
         return Combat((), tuple(Destroyed(unit.key, None) for unit in gone), clear=False)
 
     chosen = {unit.key: target for unit, target in zip(attackers, explanations[0]) if target is not None}
