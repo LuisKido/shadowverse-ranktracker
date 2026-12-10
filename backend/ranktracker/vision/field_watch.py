@@ -10,7 +10,10 @@ Animations (a card shown big, a super evolution, an attack) cover the board for 
 moment, so a reading where followers are missing has to hold longer before they count
 as gone; and one that comes back soon where it was, with the same numbers, keeps its
 name. A follower that could not be named (an effect covered it) is looked for again
-every few seconds (ticket 27 of phase 2)."""
+every few seconds (ticket 27 of phase 2).
+
+A follower whose numbers change is looked at again: it may have evolved, or be another
+one left where one died. It keeps its name until the new look finds one."""
 
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -55,6 +58,8 @@ class _Slot:
     tried_at: float = float("-inf")
     asking: bool = False
     """A name is being looked for in the background."""
+    confirmed: bool = False
+    """Its name was found with the numbers it shows now."""
 
 
 class FieldWatcher:
@@ -112,7 +117,7 @@ class FieldWatcher:
         for side in SIDES:
             for slot in self._slots[side]:
                 if (
-                    slot.name is None
+                    not slot.confirmed
                     and not slot.asking
                     and slot.tries < MAX_NAME_TRIES
                     and second - slot.tried_at >= NAME_RETRY_SECONDS
@@ -166,18 +171,22 @@ class FieldWatcher:
                 matched[j] = old[i]
         gone = [(left, slot) for left, slot in self._gone[side] if second - left <= GONE_SECONDS]
         gone += [(second, slot) for i, slot in enumerate(old) if i not in taken_old]
-        slots, new = [], []
+        slots, ask = [], []
         for j, follower in enumerate(followers):
             slot = matched.get(j) or self._back(gone, follower)
             if slot is None:
                 slot = _Slot(follower.x, follower.attack, follower.defense)
-                new.append(slot)
+                ask.append(slot)
+            elif (slot.attack, slot.defense) != (follower.attack, follower.defense):
+                slot.confirmed, slot.tries, slot.tried_at = False, 0, float("-inf")
+                ask.append(slot)
             slot.x, slot.attack, slot.defense = follower.x, follower.attack, follower.defense
             slots.append(slot)
         self._gone[side] = gone
         self._slots[side] = slots  # so a name asked for below knows its follower is there
-        for slot in new:
-            self._name(second, frame, side, slot)
+        for slot in ask:
+            if not slot.asking:
+                self._name(second, frame, side, slot)
         return slots
 
     @staticmethod
@@ -204,7 +213,10 @@ class FieldWatcher:
                 if not any(slot is shown for shown in self._slots[side]):
                     return  # it left the field while waiting: looking for it would hold up the rest
                 name = identify(still, side, follower)
-                if name is not None:
+                if name is None or (slot.attack, slot.defense) != (follower.attack, follower.defense):
+                    return  # not found, or its numbers changed meanwhile: it will be looked at again
+                slot.confirmed = True
+                if name != slot.name:
                     slot.name = name
                     self._named_since_published = True
                     self._write(f"[campo] {SIDES[side]}: {name}")

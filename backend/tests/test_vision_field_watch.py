@@ -95,7 +95,7 @@ def test_a_new_follower_is_named_once_and_keeps_its_name_when_the_row_shifts():
     watch.show(field(me=[(788, 2, 2), (1012, 3, 3)]))  # a second one: both slide aside
     watch.show(field(me=[(900, 2, 1)]), times=VANISH_STABLE_READS)  # the second one dies: the first slides back, damaged
 
-    assert watch.identified == [("me", 900), ("me", 1012)]
+    assert watch.identified == [("me", 900), ("me", 1012), ("me", 900)]  # damaged: looked at again
     assert watch.lines == [
         "[campo] Tú: Caballero",
         "[campo 01:00] Rival (líder 20): — | Tú (líder 20): Caballero 2/2",
@@ -268,3 +268,40 @@ def test_a_name_is_not_looked_for_once_its_follower_has_left():
     watch.jobs.pop(0)()
 
     assert watch.identified == []
+
+
+def test_another_follower_taking_the_place_of_one_that_died_gets_its_own_name():
+    """Lancero (2/1) dies and Titiritero (2/2) is left where it was."""
+    watch = Watch(names={("me", 2, 1): "Lancero", ("me", 2, 2): "Titiritero"})
+    watch.show(field(me=[(900, 2, 1)]))
+
+    watch.show(field(me=[(905, 2, 2)]))
+
+    assert watch.lines[-2:] == [
+        "[campo] Tú: Titiritero",
+        "[campo 01:00] Rival (líder 20): — | Tú (líder 20): Titiritero 2/2",
+    ]
+
+
+def test_a_follower_whose_numbers_change_keeps_its_name_while_it_is_looked_at_again():
+    watch = Watch(names={("me", 2, 2): "Caballero"})
+    watch.later = True
+    watch.show(field(me=[(900, 2, 2)]))
+    watch.jobs.pop(0)()
+
+    watch.show(field(me=[(900, 2, 1)]))
+    watch.jobs.pop(0)()  # it is not found under the damage
+
+    assert watch.lines[-1] == "[campo 01:00] Rival (líder 20): — | Tú (líder 20): Caballero 2/1"
+
+
+def test_a_follower_whose_numbers_change_is_looked_at_again_until_found():
+    names = {("me", 2, 2): "Lishenna"}
+    watch = Watch(names=names)
+    watch.show(field(me=[(900, 2, 2)]), second=60.0)
+
+    watch.show(field(me=[(900, 4, 4)]), second=61.0)  # it evolves under an effect: not found yet
+    names[("me", 4, 4)] = "Lishenna (evolucionado)"
+    watch.show(field(me=[(900, 4, 4)]), times=1, second=61.0 + NAME_RETRY_SECONDS)
+
+    assert watch.lines[-1] == "[campo] Tú: Lishenna (evolucionado)"

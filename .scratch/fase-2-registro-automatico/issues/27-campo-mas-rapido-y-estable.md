@@ -50,3 +50,9 @@
 | Lishenna (propia) | 3,7 s después, esperando en la fila | al aparecer |
 
 Pendiente: en la Partida #55 un Seguidor propio superevolucionado (8/8) aparecía y desaparecía de la lectura durante varios segundos, y nunca se nombró. No hay imágenes de ese momento: hacen falta capturas (tecla G) para ver si las insignias del marco superevolucionado se pierden.
+
+## Corrección (2026-12-09, Partida #57)
+
+Luis: "no detecta la Lishenna en el campo". Su arte evolucionado coincide al 94 %; el problema era seguir a los Seguidores entre lecturas. Lancero Marioneta (2/1) murió y Titiritero Enamorado (2/2) quedó en su lugar: el watcher los emparejó por cercanía y el Titiritero heredó el nombre. Después, Lishenna evolucionada (4/6) heredó ese mismo nombre.
+
+Decisión: un Seguidor cuyos números cambian (evoluciona, recibe daño o es otro en el lugar de uno que murió) se vuelve a buscar. Conserva su nombre hasta que la búsqueda encuentre uno, y se reintenta como los "?" hasta que se confirme. Un resultado que llega cuando sus números ya cambiaron otra vez se descarta.
