@@ -55,12 +55,12 @@ const board: LiveBoard = {
     extra_play_point: false,
     mulligan_known: true,
     hand: [
-      { base_card_id: 10103110, name: "Phildau, Guardia Leonino", cost: 2, copies: 2, in_phase: group(20, 15), deck: group(40, 22), adjusted: 0.69, suggestion: "play", hand_chance: null, draw_chance: null },
-      { base_card_id: 10124110, name: "Albert, Sable de Levin", cost: 5, copies: 1, in_phase: null, deck: group(40, 22), adjusted: null, suggestion: "few_data", hand_chance: null, draw_chance: null },
+      { base_card_id: 10103110, name: "Phildau, Guardia Leonino", cost: 2, copies: 2, played_then: group(20, 15), scope: "phase", score: 14, deck: group(40, 22), adjusted: 0.69, suggestion: "play", hand_chance: null, draw_chance: null },
+      { base_card_id: 10124110, name: "Albert, Sable de Levin", cost: 5, copies: 1, played_then: null, scope: "phase", score: null, deck: group(40, 22), adjusted: null, suggestion: "few_data", hand_chance: null, draw_chance: null },
     ],
     playable: [
-      { base_card_id: 10022110, name: "Cochera Real", cost: 1, copies: 2, in_phase: group(4, 1), deck: group(40, 22), adjusted: 0.45, suggestion: "lean_hold", hand_chance: 2 / 34, draw_chance: 2 / 34 },
-      { base_card_id: 10021110, name: "Bandera Real", cost: 2, copies: 3, in_phase: group(25, 18), deck: group(40, 22), adjusted: 0.68, suggestion: "play", hand_chance: 3 / 34, draw_chance: 3 / 34 },
+      { base_card_id: 10022110, name: "Cochera Real", cost: 1, copies: 2, played_then: group(4, 1), scope: "phase", score: -10, deck: group(40, 22), adjusted: 0.45, suggestion: "lean_hold", hand_chance: 2 / 34, draw_chance: 2 / 34 },
+      { base_card_id: 10021110, name: "Bandera Real", cost: 2, copies: 3, played_then: group(25, 18), scope: "turn", score: 13, deck: group(40, 22), adjusted: 0.68, suggestion: "play", hand_chance: 3 / 34, draw_chance: 3 / 34 },
     ],
     deck: {
       total: 40,
@@ -110,7 +110,7 @@ const read: LiveBoard = {
     hand: [
       { ...board.mine.hand[0], doubtful: false },
       { ...board.mine.hand[1], doubtful: true },
-      { base_card_id: 10123140, name: "Amalia, Paladina Aceroluz", cost: 8, copies: 1, in_phase: null, deck: group(40, 22), adjusted: null, suggestion: "few_data", hand_chance: null, draw_chance: null, doubtful: false },
+      { base_card_id: 10123140, name: "Amalia, Paladina Aceroluz", cost: 8, copies: 1, played_then: null, scope: "phase", score: null, deck: group(40, 22), adjusted: null, suggestion: "few_data", hand_chance: null, draw_chance: null, doubtful: false },
     ],
     playable: [],
     deck: { ...board.mine.deck, unknown_in_hand: 0 },
@@ -161,8 +161,11 @@ describe("LiveBoardPanel", () => {
     const [phildau, albert] = within(within(mine).getByRole("list", { name: "Sabes que tienes" })).getAllByRole("listitem");
     expect(phildau).toHaveTextContent("Phildau, Guardia Leonino ×2");
     expect(within(phildau).getByText("✓")).toBeInTheDocument();
-    expect(phildau).toHaveTextContent("Juégalaganaste 15 de 20");
-    expect(phildau).toHaveAttribute("title", "Juégala. Jugada en T1–3 ganaste 15 de 20 (75 %) · Normalmente 55 %. Diferencia notable");
+    expect(phildau).toHaveTextContent("Juégala+14ganaste 15 de 20 en T1–3");
+    expect(phildau).toHaveAttribute(
+      "title",
+      "Juégala. Jugada en T1–3 ganaste 15 de 20 (75 %) · Normalmente 55 % · +14 puntos sobre lo normal. Diferencia notable",
+    );
     expect(within(phildau).getByRole("meter")).toHaveAccessibleName("20 de 20 Partidas para estar seguro");
     expect(phildau).toHaveClass("is-play");
     expect(within(albert).getByText("?")).toBeInTheDocument();
@@ -283,7 +286,7 @@ describe("LiveBoardPanel", () => {
     expect(within(mine).queryByRole("list", { name: "Sabes que tienes" })).not.toBeInTheDocument();
     const [phildau, albert, amalia] = within(within(mine).getByRole("list", { name: "Tu mano" })).getAllByRole("listitem");
     expect(phildau).toHaveTextContent("Phildau, Guardia Leonino ×2");
-    expect(phildau).toHaveTextContent("Juégalaganaste 15 de 20");
+    expect(phildau).toHaveTextContent("Juégala+14ganaste 15 de 20 en T1–3");
     expect(albert).toHaveTextContent("Albert, Sable de Levin?");
     expect(albert).toHaveClass("is-doubtful");
     expect(albert).toHaveAttribute("title", expect.stringContaining("No es claramente esta Carta"));
@@ -349,6 +352,21 @@ describe("LiveBoardPanel", () => {
       "/api/cards/10124110/art?v=2",
     ]);
     expect(artOf(screen.getByTitle(/^Abanico de Otohime:/))).toBe("/api/cards/10143210/art?v=2");
+  });
+
+  it("scores each card by the points it wins above normal, on this very turn when there are matches enough", () => {
+    render(<LiveBoardPanel board={board} />);
+
+    const mine = screen.getByRole("region", { name: "Tu mano en tu Turno 3" });
+    const [bandera, cochera] = within(within(mine).getByRole("list", { name: "Quizás tienes y puedes pagar" })).getAllByRole("listitem");
+    expect(bandera.querySelector(".live-score")).toHaveTextContent("+13");
+    expect(bandera.querySelector(".live-score")).toHaveClass("is-above");
+    expect(bandera).toHaveTextContent("ganaste 18 de 25 en T3");
+    expect(bandera).toHaveAttribute("title", expect.stringContaining("Jugada en tu Turno 3 ganaste 18 de 25 (72 %) · Normalmente 55 % · +13 puntos sobre lo normal"));
+    expect(cochera.querySelector(".live-score")).toHaveTextContent("−10");
+    expect(cochera.querySelector(".live-score")).toHaveClass("is-below");
+    const albert = within(within(mine).getByRole("list", { name: "Sabes que tienes" })).getAllByRole("listitem")[1];
+    expect(albert.querySelector(".live-score")).toBeNull();
   });
 });
 

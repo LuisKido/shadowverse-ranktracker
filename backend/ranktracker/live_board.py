@@ -157,6 +157,9 @@ _PLAY: dict[Leaning, Play] = {
 }
 
 
+CardScope = Literal["turn", "phase"]
+
+
 @dataclass(frozen=True)
 class MyCardOnTurn:
     base_card_id: int
@@ -164,13 +167,18 @@ class MyCardOnTurn:
     cost: int
     copies: int
     """In the hand (known hand), or left in the deck (cards I may have drawn)."""
-    in_phase: Winrate | None
-    """Mine, in the matches where I played it in this phase of the match; None if never."""
+    played_then: Winrate | None
+    """Mine, in the matches where I played it on this turn (scope "turn") or, with fewer
+    than MIN_TURN_MATCHES of those, in this phase of the match; None if never."""
     deck: Winrate | None
     """Mine, in the matches of decks that carry it."""
     adjusted: float | None
     suggestion: Play
-    """Play it or hold it this turn, from how playing it in this phase went."""
+    """Play it or hold it this turn, from how playing it then went."""
+    scope: CardScope = "phase"
+    score: int | None = None
+    """Points above (or below) my winrate with decks that carry it when I play it then:
+    the adjusted winrate minus the deck's, x 100 (ticket 30 of phase 2). None if never."""
     hand_chance: float | None = None
     draw_chance: float | None = None
     """For a card I may have drawn: as its DeckCard says. None for the known hand."""
@@ -462,7 +470,7 @@ def _mine(
     def entry(base: int, copies: int, shown_cost: int | None = None) -> MyCardOnTurn:
         stats_of = by_base.get(base)
         name, cost = (stats_of.name, stats_of.cost) if stats_of else names[base]
-        return _in_phase(base, name, cost if shown_cost is None else shown_cost, copies, stats_of, phase_of(turn))
+        return _on_turn(base, name, cost if shown_cost is None else shown_cost, copies, stats_of, turn)
 
     unread: list[int | None] = []
     unknown_override: int | None = None
@@ -587,14 +595,26 @@ def _chance_in_hand(unseen: int, copies: int, unknown: int) -> float | None:
     return 1 - math.comb(unseen - copies, unknown) / math.comb(unseen, unknown)
 
 
-def _in_phase(base: int, name: str, cost: int, copies: int, card: CardStats | None, phase: Phase) -> MyCardOnTurn:
-    in_phase = None if card is None else next((each for each in card.by_phase if each.phase == phase), None)
+def _on_turn(base: int, name: str, cost: int, copies: int, card: CardStats | None, turn: int) -> MyCardOnTurn:
+    """How playing the card on this turn of mine went: on this very turn when I played it
+    on it in MIN_TURN_MATCHES matches or more, else in its phase."""
     deck = None if card is None else card.deck
-    if in_phase is None or in_phase.versus is None:
-        return MyCardOnTurn(base, name, cost, copies, None, deck, None, "few_data")
-    versus = in_phase.versus
-    lean = leaning(in_phase.n, versus.adjusted, deck.winrate if deck else None, versus.notable, versus.vs_deck)
-    return MyCardOnTurn(base, name, cost, copies, _plain(in_phase), deck, versus.adjusted, _PLAY[lean])
+    on_turn = None if card is None else next((each for each in card.by_turn if each.turn_number == turn), None)
+    then: Winrate | None
+    versus: VersusDeck | None
+    if on_turn is not None and on_turn.n >= MIN_TURN_MATCHES:
+        scope: CardScope = "turn"
+        then, versus = on_turn, on_turn.versus
+    else:
+        scope = "phase"
+        in_phase = None if card is None else next((each for each in card.by_phase if each.phase == phase_of(turn)), None)
+        then, versus = in_phase, None if in_phase is None else in_phase.versus
+    if then is None or versus is None:
+        return MyCardOnTurn(base, name, cost, copies, None, deck, None, "few_data", scope)
+    deck_winrate = deck.winrate if deck else None
+    lean = leaning(then.n, versus.adjusted, deck_winrate, versus.notable, versus.vs_deck)
+    score = None if versus.adjusted is None or deck_winrate is None else round((versus.adjusted - deck_winrate) * 100)
+    return MyCardOnTurn(base, name, cost, copies, _plain(then), deck, versus.adjusted, _PLAY[lean], scope, score)
 
 
 def _edge(card: MyCardOnTurn) -> float:

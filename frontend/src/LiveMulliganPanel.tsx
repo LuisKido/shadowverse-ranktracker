@@ -114,6 +114,51 @@ function OrderHeader({ mulligan, order }: { mulligan: LiveMulligan; order: Order
   return <th scope="col">{deck == null ? ORDER_LABEL[order] : `${ORDER_LABEL[order]} · ganas ${percent(deck)}`}</th>;
 }
 
+/** What I usually do with the card when it is dealt, in words and numbers. */
+function habitText(side: LiveMulliganSide): string {
+  const numbers = `${side.kept} de ${side.dealt}`;
+  switch (side.habit) {
+    case "keeps":
+      return `Sueles quedártela · ${numbers}`;
+    case "returns":
+      return `Sueles cambiarla · ${numbers}`;
+    case "mixed":
+      return `A veces sí, a veces no · ${numbers}`;
+    default:
+      return side.dealt === 0 ? "Nunca te llegó al empezar" : `Te la quedaste ${numbers}`;
+  }
+}
+
+/** The habit, for the cell's name: a sentence, not a label. */
+function habitSentence(side: LiveMulliganSide): string {
+  const numbers = `${side.kept} de ${side.dealt}`;
+  switch (side.habit) {
+    case "keeps":
+      return `Sueles quedártela: ${numbers}`;
+    case "returns":
+      return `Sueles cambiarla: te la quedaste ${numbers}`;
+    case "mixed":
+      return `A veces te la quedas y a veces no: ${numbers}`;
+    default:
+      return side.dealt === 0 ? "Nunca te llegó al empezar" : `Te la quedaste ${numbers}`;
+  }
+}
+
+/** What to notice before following the habit, or null. */
+function warningText(side: LiveMulliganSide): string | null {
+  if (side.warning === "against_habit") {
+    return side.habit === "returns"
+      ? "⚠ Sueles cambiarla, pero con ella en la mano ganas más"
+      : "⚠ Sueles quedártela, pero con ella en la mano ganas menos";
+  }
+  if (side.warning === "never_tried") {
+    return side.habit === "keeps"
+      ? "Nunca la devolviste: no sabes cómo te va sin ella"
+      : "Nunca te la quedaste: lo que sabes es de cuando te llegó al cambiar otra";
+  }
+  return null;
+}
+
 function describeSide(side: LiveMulliganSide): string {
   const { in_hand: inHand, deck } = side;
   let text = `Con ella en la mano ganaste ${inHand.wins} de ${inHand.n} (${percent(inHand.winrate ?? 0)})`;
@@ -125,7 +170,7 @@ function describeSide(side: LiveMulliganSide): string {
   if (kept !== null || returned !== null) {
     text += `. Conservada ${kept === null ? "nunca" : percent(kept)}, devuelta ${returned === null ? "nunca" : percent(returned)}`;
   }
-  return text;
+  return `${text}. ${habitSentence(side)}`;
 }
 
 function SideCell({ order, side }: { order: Order; side: LiveMulliganSide | null }) {
@@ -148,6 +193,7 @@ function SideCell({ order, side }: { order: Order; side: LiveMulliganSide | null
   const name = `${label}: ${VERDICT[side.suggestion]}. ${describeSide(side)}`;
   const kind = side.suggestion.replace("lean_", "").replace("_", "-");
   const lean = side.suggestion.startsWith("lean_");
+  const warning = warningText(side);
   return (
     <td aria-label={name} title={`${name}. ${CONFIDENCE[side.suggestion]}`} className={`live-side is-${kind}`}>
       <span className="live-side-body">
@@ -158,8 +204,14 @@ function SideCell({ order, side }: { order: Order; side: LiveMulliganSide | null
             ganaste {side.in_hand.wins} de {side.in_hand.n}
           </span>
           <DataMeter matches={side.in_hand.n} />
+          <span className="live-habit">{habitText(side)}</span>
         </span>
       </span>
+      {warning && (
+        <span role="note" className={`live-warning is-${side.warning?.replace("_", "-")}`}>
+          {warning}
+        </span>
+      )}
     </td>
   );
 }

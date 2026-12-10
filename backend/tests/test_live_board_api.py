@@ -187,10 +187,10 @@ def test_my_known_hand_is_the_mulligan_plus_cards_added_minus_cards_played(clien
     assert mine["mulligan_known"] is True
     assert sorted(card["base_card_id"] for card in mine["hand"]) == sorted([PHILDAU, LANCERA, ALBERT, TOKEN])
     phildau = next(card for card in mine["hand"] if card["base_card_id"] == PHILDAU)
-    assert (phildau["in_phase"]["n"], phildau["in_phase"]["wins"]) == (20, 15)
+    assert (phildau["played_then"]["n"], phildau["played_then"]["wins"]) == (20, 15)
     assert phildau["suggestion"] == "play"
     albert = next(card for card in mine["hand"] if card["base_card_id"] == ALBERT)
-    assert (albert["in_phase"], albert["suggestion"]) == (None, "few_data")  # never played early
+    assert (albert["played_then"], albert["suggestion"]) == (None, "few_data")  # never played early
 
 
 def test_the_cards_i_may_have_drawn_are_the_rest_of_my_list_i_can_pay_this_turn(client, deck_list_id):
@@ -517,7 +517,7 @@ def test_my_cards_compare_by_the_phase_of_my_turn(client, deck_list_id):
 
     assert mine["phase"] == "early"
     phildau = next(card for card in mine["hand"] if card["base_card_id"] == PHILDAU)
-    assert (phildau["in_phase"]["n"], phildau["in_phase"]["wins"], phildau["suggestion"]) == (20, 15, "play")
+    assert (phildau["played_then"]["n"], phildau["played_then"]["wins"], phildau["suggestion"]) == (20, 15, "play")
 
 
 def plan_of(plan):
@@ -642,3 +642,45 @@ def test_the_pp_plan_may_add_one_card_i_may_hold_when_it_spends_more(client, dec
         [card] = [card for card in plan["cards"] if not card["known"]]
         assert plan["chance"] == pytest.approx(deck_card(mine["deck"], card["base_card_id"])["hand_chance"])
     assert ZIRCONIA in {card["base_card_id"] for plan in maybe for card in plan["cards"]}  # returned: back in the deck, costs 4
+
+
+def my_card(mine, base):
+    return next(card for card in mine["hand"] if card["base_card_id"] == base)
+
+
+def test_a_card_scores_the_points_it_wins_above_normal_on_this_very_turn(client, deck_list_id):
+    """Ticket 30. Phildau on my turn 2 wins 15 of 20, Cochera 2 of 10; decks that carry
+    them win 17 of 30. Adjusted: Phildau (15 + 10 x 17/30) / 30 = 68.9 %, +12 points;
+    Cochera (2 + 10 x 17/30) / 20 = 38.3 %, -18 points."""
+    for result in ["win"] * 15 + ["loss"] * 5:
+        play(client, deck_list_id, result, [(2, PHILDAU)])
+    for result in ["win"] * 2 + ["loss"] * 8:
+        play(client, deck_list_id, result, [(2, COCHERA)])
+    match = start(client, deck_list_id, turn_order="first")
+    mulligan(client, match, kept=[PHILDAU, COCHERA, LANCERA], returned=[ZIRCONIA], replacements=[ALBERT])
+    next_turn(client, match)
+    next_turn(client, match)  # my turn 2
+
+    mine = board(client)["mine"]
+
+    phildau, cochera, albert = (my_card(mine, base) for base in (PHILDAU, COCHERA, ALBERT))
+    assert (phildau["scope"], phildau["played_then"]["n"], phildau["score"], phildau["suggestion"]) == ("turn", 20, 12, "play")
+    assert (cochera["scope"], cochera["played_then"]["n"], cochera["score"], cochera["suggestion"]) == ("turn", 10, -18, "lean_hold")
+    assert (albert["played_then"], albert["score"]) == (None, None)  # never played
+
+
+def test_with_fewer_than_five_matches_on_the_turn_a_card_scores_by_its_phase(client, deck_list_id):
+    """Phildau on my turn 2 in 4 matches (all won), on my turn 3 in 20 (10 won)."""
+    for _ in range(4):
+        play(client, deck_list_id, "win", [(2, PHILDAU)])
+    for result in ["win"] * 10 + ["loss"] * 10:
+        play(client, deck_list_id, result, [(3, PHILDAU)])
+    match = start(client, deck_list_id, turn_order="first")
+    mulligan(client, match, kept=[PHILDAU, COCHERA, LANCERA], returned=[ZIRCONIA], replacements=[ALBERT])
+    next_turn(client, match)
+    next_turn(client, match)  # my turn 2
+
+    phildau = my_card(board(client)["mine"], PHILDAU)
+
+    # Early phase: 24 matches, 14 won, against 14 of 24 for the deck: no difference.
+    assert (phildau["scope"], phildau["played_then"]["n"], phildau["played_then"]["wins"], phildau["score"]) == ("phase", 24, 14, 0)

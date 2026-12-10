@@ -1512,6 +1512,31 @@ textarea:focus-visible {
   font-size: 0.9rem;
 }
 
+/* What I usually do with a dealt card, and what to notice about it (ticket 29). */
+.live-habit {
+  color: var(--text);
+  font-size: 0.8rem;
+}
+
+.live-warning {
+  display: block;
+  max-width: 13rem;
+  white-space: normal;
+  margin-top: 0.35rem;
+  font-size: 0.78rem;
+  line-height: 1.25;
+}
+
+.live-warning.is-against-habit {
+  color: var(--warning);
+  font-weight: 600;
+}
+
+.live-warning.is-never-tried {
+  color: var(--text-muted);
+  font-style: italic;
+}
+
 .suggestion-symbol {
   display: inline-flex;
   flex: none;
@@ -2025,6 +2050,34 @@ textarea:focus-visible {
 
 .suggestion-word.is-no-difference,
 .suggestion-word.is-few-data {
+  color: var(--text-muted);
+}
+
+/* A card's score on this turn: points above or below normal (ticket 30). */
+.live-verdict {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.4rem;
+}
+
+.live-score {
+  padding: 0 0.3rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  font-size: 0.8rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.live-score.is-above {
+  color: var(--heat-above);
+}
+
+.live-score.is-below {
+  color: var(--heat-below);
+}
+
+.live-score.is-even {
   color: var(--text-muted);
 }
 

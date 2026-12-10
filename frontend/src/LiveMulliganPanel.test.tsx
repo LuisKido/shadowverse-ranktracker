@@ -8,14 +8,19 @@ function group(n: number, wins: number): WinrateGroup {
   return { n, wins, winrate: n ? wins / n : null, ci_low: n ? 0.1 : null, ci_high: n ? 0.9 : null, small_sample: n < 10 };
 }
 
-function side(inHand: WinrateGroup, deck: WinrateGroup, suggestion: LiveMulliganSide["suggestion"], vs: LiveMulliganSide["vs_deck"], notable: boolean): LiveMulliganSide {
+function side(
+  inHand: WinrateGroup,
+  deck: WinrateGroup,
+  suggestion: LiveMulliganSide["suggestion"],
+  vs: LiveMulliganSide["vs_deck"],
+  notable: boolean,
+  habit: Pick<LiveMulliganSide, "dealt" | "kept" | "habit" | "warning"> = { dealt: inHand.n, kept: Math.round(inHand.n / 2), habit: "mixed", warning: null },
+): LiveMulliganSide {
   return {
     base_card_id: 0,
     name: "",
     cost: 0,
-    dealt: inHand.n,
-    kept: inHand.n,
-    keep_rate: 0.8,
+    keep_rate: habit.dealt ? habit.kept / habit.dealt : null,
     kept_winrate: group(16, 12),
     returned_winrate: group(4, 1),
     in_hand: inHand,
@@ -25,6 +30,7 @@ function side(inHand: WinrateGroup, deck: WinrateGroup, suggestion: LiveMulligan
     vs_deck: vs,
     notable,
     suggestion,
+    ...habit,
   };
 }
 
@@ -67,7 +73,7 @@ describe("LiveMulliganPanel", () => {
     expect(within(first).getByText("✓")).toBeInTheDocument();
     expect(first).toHaveTextContent("Quédatelaganaste 14 de 20");
     expect(first).toHaveAccessibleName(
-      "Primero: Quédatela. Con ella en la mano ganaste 14 de 20 (70 %), ajustado 64 %, por encima del 53 % de tus Partidas con esta Carta en el Mazo. Conservada 75 %, devuelta 25 %",
+      "Primero: Quédatela. Con ella en la mano ganaste 14 de 20 (70 %), ajustado 64 %, por encima del 53 % de tus Partidas con esta Carta en el Mazo. Conservada 75 %, devuelta 25 %. A veces te la quedas y a veces no: 10 de 20",
     );
     expect(first).toHaveAttribute("title", expect.stringContaining("Diferencia notable"));
     expect(first).toHaveClass("is-keep");
@@ -125,5 +131,55 @@ describe("LiveMulliganPanel", () => {
       "/api/cards/10022110/art?v=2",
       "/api/cards/10103110/art?v=2",
     ]);
+  });
+
+  it("says what I usually do with each card, in words and numbers", () => {
+    const habits: LiveMulligan = {
+      ...live,
+      cards: [
+        { ...live.cards[0], first: side(group(13, 9), group(30, 16), "few_data", "above", false, { dealt: 13, kept: 13, habit: "keeps", warning: null }) },
+        { ...live.cards[1], first: side(group(4, 2), group(30, 16), "few_data", "even", false, { dealt: 15, kept: 0, habit: "returns", warning: null }) },
+        { ...live.cards[2], first: side(group(2, 1), group(30, 16), "few_data", "even", false, { dealt: 2, kept: 1, habit: "few", warning: null }) },
+        { ...live.cards[3], first: side(group(3, 2), group(30, 16), "few_data", "even", false, { dealt: 0, kept: 0, habit: "few", warning: null }) },
+      ],
+    };
+    render(<LiveMulliganPanel mulligan={habits} />);
+
+    const cells = within(screen.getByRole("table", { name: "Cartas repartidas" }))
+      .getAllByRole("row")
+      .slice(1)
+      .map((row) => within(row).getByRole("cell", { name: /^Primero/ }));
+    expect(cells.map((cell) => cell.querySelector(".live-habit")?.textContent)).toEqual([
+      "Sueles quedártela · 13 de 13",
+      "Sueles cambiarla · 0 de 15",
+      "Te la quedaste 1 de 2",
+      "Nunca te llegó al empezar",
+    ]);
+  });
+
+  it("warns when the suggestion goes against my habit, or when I never tried the other choice", () => {
+    const warned: LiveMulligan = {
+      ...live,
+      cards: [
+        { ...live.cards[0], first: side(group(5, 5), group(10, 5), "lean_keep", "above", false, { dealt: 6, kept: 0, habit: "returns", warning: "against_habit" }) },
+        { ...live.cards[1], first: side(group(20, 6), group(30, 16), "return", "below", true, { dealt: 20, kept: 19, habit: "keeps", warning: "against_habit" }) },
+        { ...live.cards[2], first: side(group(13, 9), group(30, 16), "few_data", "even", false, { dealt: 13, kept: 13, habit: "keeps", warning: "never_tried" }) },
+        { ...live.cards[3], first: side(group(3, 2), group(30, 16), "few_data", "even", false, { dealt: 15, kept: 0, habit: "returns", warning: "never_tried" }) },
+      ],
+    };
+    render(<LiveMulliganPanel mulligan={warned} />);
+
+    const notes = within(screen.getByRole("table", { name: "Cartas repartidas" }))
+      .getAllByRole("row")
+      .slice(1)
+      .map((row) => within(within(row).getByRole("cell", { name: /^Primero/ })).getByRole("note"));
+    expect(notes.map((note) => note.textContent)).toEqual([
+      "⚠ Sueles cambiarla, pero con ella en la mano ganas más",
+      "⚠ Sueles quedártela, pero con ella en la mano ganas menos",
+      "Nunca la devolviste: no sabes cómo te va sin ella",
+      "Nunca te la quedaste: lo que sabes es de cuando te llegó al cambiar otra",
+    ]);
+    expect(notes[0]).toHaveClass("is-against-habit");
+    expect(notes[2]).toHaveClass("is-never-tried");
   });
 });

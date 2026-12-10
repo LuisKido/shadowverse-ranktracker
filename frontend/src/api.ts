@@ -269,8 +269,11 @@ export type MyCardOnTurn = {
   cost: number;
   /** In the hand (known hand), or left in the deck (cards I may have drawn). */
   copies: number;
-  /** Matches where I played it in this phase of the match; null if never. */
-  in_phase: WinrateGroup | null;
+  /** Matches where I played it on this turn (scope "turn") or, with fewer than 5 of those, in this phase; null if never. */
+  played_then: WinrateGroup | null;
+  scope: "turn" | "phase";
+  /** Points above (or below) my winrate with decks that carry it when I play it then; null if never. */
+  score: number | null;
   /** Matches of decks that carry it. */
   deck: WinrateGroup | null;
   adjusted: number | null;
@@ -397,6 +400,10 @@ export type LiveMulliganSide = MulliganCardStats & {
   /** Keep or return only on a notable difference; few_data under 20 matches in hand. */
   /** keep/return: notable difference; lean_*: fewer than 20 matches, but the adjusted winrate still differs by 5 points. */
   suggestion: "keep" | "return" | "lean_keep" | "lean_return" | "no_difference" | "few_data";
+  /** What I usually do with it when dealt: kept 80 % or more, 20 % or less, in between, or under 3 hands. */
+  habit: "keeps" | "returns" | "mixed" | "few";
+  /** The suggestion goes against the habit, or the habit never tried the other choice. */
+  warning: "against_habit" | "never_tried" | null;
 };
 
 /** The mulligan the detector sees while it is chosen, for the deck in play. */

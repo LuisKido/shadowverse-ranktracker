@@ -15,6 +15,15 @@ LIVE_MULLIGAN_SECONDS = 120.0
 
 Suggestion = Literal["keep", "return", "lean_keep", "lean_return", "no_difference", "few_data"]
 Leaning = Literal["above", "below", "lean_above", "lean_below", "even", "few_data"]
+Habit = Literal["keeps", "returns", "mixed", "few"]
+Warning = Literal["against_habit", "never_tried"]
+
+HABIT_MIN_DEALT = 3
+"""Fewer opening hands with the card than this say nothing about what I usually do."""
+HABIT_KEEP = 0.8
+"""Kept at least this often: I usually keep it."""
+HABIT_RETURN = 0.2
+"""Kept at most this often: I usually return it."""
 
 
 class LiveMulligan:
@@ -69,15 +78,47 @@ def suggestion(card: MulliganCardStats) -> Suggestion:
     return _MULLIGAN[leaning(card.in_hand.n, card.adjusted, card.deck.winrate, card.notable, card.vs_deck)]
 
 
+def habit(dealt: int, kept: int) -> Habit:
+    """What I usually do with the card when it is dealt (ticket 29 of phase 2)."""
+    if dealt < HABIT_MIN_DEALT:
+        return "few"
+    rate = kept / dealt
+    if rate >= HABIT_KEEP - 1e-9:
+        return "keeps"
+    if rate <= HABIT_RETURN + 1e-9:
+        return "returns"
+    return "mixed"
+
+
+def warning(usual: Habit, suggested: Suggestion, kept: int, dealt: int) -> Warning | None:
+    """What the player should notice before following their habit: the numbers suggest
+    the opposite, or the other choice was never tried, so the numbers cannot compare them."""
+    if (usual == "keeps" and suggested in ("return", "lean_return")) or (usual == "returns" and suggested in ("keep", "lean_keep")):
+        return "against_habit"
+    if (usual == "keeps" and kept == dealt) or (usual == "returns" and kept == 0):
+        return "never_tried"
+    return None
+
+
 @dataclass(frozen=True)
 class SideAdvice(MulliganCardStats):
-    """A card's mulligan statistics going first or second, with what they suggest."""
+    """A card's mulligan statistics going first or second, with what they suggest and
+    what I usually do with it."""
 
     suggestion: Suggestion = "few_data"
+    habit: Habit = "few"
+    warning: Warning | None = None
 
     @classmethod
     def of(cls, card: MulliganCardStats) -> "SideAdvice":
-        return cls(**{entry.name: getattr(card, entry.name) for entry in fields(card)}, suggestion=suggestion(card))
+        suggested = suggestion(card)
+        usual = habit(card.dealt, card.kept)
+        return cls(
+            **{entry.name: getattr(card, entry.name) for entry in fields(card)},
+            suggestion=suggested,
+            habit=usual,
+            warning=warning(usual, suggested, card.kept, card.dealt),
+        )
 
 
 @dataclass(frozen=True)

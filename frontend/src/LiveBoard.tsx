@@ -272,7 +272,7 @@ function MinePanel({ board }: { board: LiveBoard }) {
           <h4 className="live-subtitle" title={mine.hand_read ? "Cartas de tu Lista que pagas este Turno y que podrían ser las de tu mano sin leer, con la probabilidad de que tengas alguna." : "Cartas de tu Lista que pagas este Turno y que podrías tener entre las que robaste sin saber cuáles, con la probabilidad de que tengas alguna."}>Quizás tienes y puedes pagar</h4>
           <ul className="live-list live-drawn" aria-label="Quizás tienes y puedes pagar">
             {payable.map((card) => (
-              <MyCard key={card.base_card_id} card={card} phase={phase} mayHold />
+              <MyCard key={card.base_card_id} card={card} phase={phase} turn={turn} mayHold />
             ))}
           </ul>
         </>
@@ -311,6 +311,7 @@ function ReadHand({ board, phase }: { board: LiveBoard; phase: string }) {
               key={`${card.base_card_id}-${card.cost}-${card.doubtful ? "?" : ""}`}
               card={card}
               phase={phase}
+              turn={mine.turn_number}
               unpayable={card.cost > mine.play_points}
             />
           ))}
@@ -341,7 +342,7 @@ function KnownHand({ board, phase }: { board: LiveBoard; phase: string }) {
       ) : (
         <ul className="live-list live-hand" aria-label="Sabes que tienes">
           {mine.hand.map((card) => (
-            <MyCard key={card.base_card_id} card={card} phase={phase} />
+            <MyCard key={card.base_card_id} card={card} phase={phase} turn={mine.turn_number} />
           ))}
         </ul>
       )}
@@ -367,20 +368,32 @@ function HandChance({ value }: { value: number | null | undefined }) {
 type MyCardProps = {
   card: MyCardOnTurn;
   phase: string;
+  /** My turn number now. */
+  turn: number;
   /** A card of my deck I can pay, not one I know I hold. */
   mayHold?: boolean;
   /** A card in my hand that costs more than my play points this turn. */
   unpayable?: boolean;
 };
 
-function MyCard({ card, phase, mayHold = false, unpayable = false }: MyCardProps) {
-  const onTurn = card.in_phase;
+/** A score in points, signed: +12, −5, ±0. */
+function signedPoints(score: number): string {
+  if (score === 0) return "±0";
+  return score > 0 ? `+${score}` : `−${-score}`;
+}
+
+function MyCard({ card, phase, turn, mayHold = false, unpayable = false }: MyCardProps) {
+  const then = card.played_then;
   const known = !mayHold;
+  // Ticket 30: on this very turn when there are matches enough, else in its phase.
+  const when = card.scope === "turn" ? `T${turn}` : phase;
+  const whenLong = card.scope === "turn" ? `tu Turno ${turn}` : phase;
   const numbers =
-    onTurn === null || onTurn.winrate === null
-      ? `Nunca la jugaste en ${phase}`
-      : `Jugada en ${phase} ganaste ${onTurn.wins} de ${onTurn.n} (${percent(onTurn.winrate)})` +
-        (card.deck?.winrate != null ? ` · Normalmente ${percent(card.deck.winrate)}` : "");
+    then === null || then.winrate === null
+      ? `Nunca la jugaste en ${whenLong}`
+      : `Jugada en ${whenLong} ganaste ${then.wins} de ${then.n} (${percent(then.winrate)})` +
+        (card.deck?.winrate != null ? ` · Normalmente ${percent(card.deck.winrate)}` : "") +
+        (card.score !== null ? ` · ${signedPoints(card.score)} puntos sobre lo normal` : "");
   const title =
     (card.doubtful ? "No es claramente esta Carta: es la que más se parece. " : "") +
     `${PLAY_VERDICT[card.suggestion]}. ${numbers}. ${PLAY_CONFIDENCE[card.suggestion]}` +
@@ -401,15 +414,20 @@ function MyCard({ card, phase, mayHold = false, unpayable = false }: MyCardProps
       <span className="live-side-body">
         <SuggestionSymbol symbol={PLAY_SYMBOL[card.suggestion]} kind={kind} lean={card.suggestion.startsWith("lean_")} />
         <span className="live-side-numbers">
-          <strong className={`suggestion-word is-${kind}`}>{PLAY_WORD[card.suggestion]}</strong>
-          {onTurn === null || onTurn.winrate === null ? (
-            <span className="muted">nunca en {phase}</span>
+          <span className="live-verdict">
+            <strong className={`suggestion-word is-${kind}`}>{PLAY_WORD[card.suggestion]}</strong>
+            {card.score !== null && (
+              <span className={`live-score is-${card.score > 0 ? "above" : card.score < 0 ? "below" : "even"}`}>{signedPoints(card.score)}</span>
+            )}
+          </span>
+          {then === null || then.winrate === null ? (
+            <span className="muted">nunca en {when}</span>
           ) : (
             <span className="muted">
-              ganaste {onTurn.wins} de {onTurn.n}
+              ganaste {then.wins} de {then.n} en {when}
             </span>
           )}
-          <DataMeter matches={onTurn?.n ?? 0} />
+          <DataMeter matches={then?.n ?? 0} />
         </span>
       </span>
     </li>

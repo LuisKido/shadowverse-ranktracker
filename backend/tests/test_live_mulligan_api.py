@@ -3,7 +3,7 @@ card dealt for going first and second (ticket 10 of phase 2)."""
 
 import pytest
 
-from ranktracker.live_mulligan import LIVE_MULLIGAN_SECONDS, LiveMulligan
+from ranktracker.live_mulligan import LIVE_MULLIGAN_SECONDS, LiveMulligan, habit, warning
 from tests.fakes.latam import SWORDCRAFT_LINK
 from tests.matches import start_match
 from tests.test_mulligan_stats_api import ALBERT, AMALIA, COCHERA, LANCERA, PHILDAU, ZIRCONIA, counts, mulligan_match
@@ -131,3 +131,56 @@ def test_with_few_matches_the_suggestion_only_leans(client, deck_list_id):
     # Against 50 % for the deck: Phildau 5 of 5, adjusted 67 %; Amalia 0 of 5, adjusted
     # 33 %; Cochera 5 of 9, adjusted 53 %; Albert 0 of 1, adjusted 45 %.
     assert first == ["lean_keep", "lean_return", "few_data", "few_data"]
+
+
+def test_each_side_says_what_i_usually_do_with_the_card(client, deck_list_id):
+    """Ticket 29: Phildau kept 4 of 4, Amalia returned every time, Cochera kept 2 of 4,
+    Albert dealt once. With every match won, no card leans, so the warnings only say
+    what I never tried."""
+    mulligan_match(client, deck_list_id, "win", [(PHILDAU, True), (AMALIA, False), (COCHERA, True), (LANCERA, True)], [ZIRCONIA])
+    mulligan_match(client, deck_list_id, "win", [(PHILDAU, True), (AMALIA, False), (COCHERA, True), (LANCERA, True)], [ZIRCONIA])
+    mulligan_match(client, deck_list_id, "win", [(PHILDAU, True), (AMALIA, False), (COCHERA, False), (LANCERA, True)], [ZIRCONIA, LANCERA])
+    mulligan_match(client, deck_list_id, "win", [(PHILDAU, True), (AMALIA, False), (COCHERA, False), (ALBERT, True)], [ZIRCONIA, LANCERA])
+
+    deal(client, deck_list_id, [PHILDAU, AMALIA, COCHERA, ALBERT])
+    first = [(card["first"]["habit"], card["first"]["warning"]) for card in live_mulligan(client)["cards"]]
+
+    assert first == [("keeps", "never_tried"), ("returns", "never_tried"), ("mixed", None), ("few", None)]
+
+
+def test_a_suggestion_against_my_habit_is_warned(client, deck_list_id):
+    """Amalia is always returned, yet the hands she reached as a replacement were all won."""
+    for _ in range(5):
+        mulligan_match(client, deck_list_id, "loss", [(AMALIA, False), (LANCERA, True), (ZIRCONIA, True), (PHILDAU, True)], [COCHERA])
+    for _ in range(5):
+        mulligan_match(client, deck_list_id, "win", [(COCHERA, False), (LANCERA, True), (ZIRCONIA, True), (PHILDAU, True)], [AMALIA])
+
+    deal(client, deck_list_id, [AMALIA, LANCERA, ZIRCONIA, PHILDAU])
+    amalia = live_mulligan(client)["cards"][0]["first"]
+
+    assert (amalia["suggestion"], amalia["habit"], amalia["warning"]) == ("lean_keep", "returns", "against_habit")
+
+
+@pytest.mark.parametrize(
+    ("dealt", "kept", "expected"),
+    [(0, 0, "few"), (2, 2, "few"), (3, 3, "keeps"), (5, 4, "keeps"), (5, 1, "returns"), (3, 0, "returns"), (5, 3, "mixed")],
+)
+def test_the_habit_needs_three_hands_and_a_clear_rate(dealt, kept, expected):
+    assert habit(dealt, kept) == expected
+
+
+@pytest.mark.parametrize(
+    ("usual", "suggested", "kept", "dealt", "expected"),
+    [
+        ("keeps", "return", 5, 5, "against_habit"),
+        ("keeps", "lean_return", 4, 5, "against_habit"),
+        ("returns", "keep", 0, 5, "against_habit"),
+        ("keeps", "keep", 5, 5, "never_tried"),
+        ("keeps", "few_data", 4, 5, None),
+        ("returns", "no_difference", 1, 5, None),
+        ("mixed", "return", 3, 5, None),
+        ("few", "keep", 2, 2, None),
+    ],
+)
+def test_the_warning_prefers_a_suggestion_against_the_habit(usual, suggested, kept, dealt, expected):
+    assert warning(usual, suggested, kept, dealt) == expected
