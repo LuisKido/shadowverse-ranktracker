@@ -58,11 +58,13 @@ LEADERS = {
     "v2_t1770": (16, 16),
     "v2_t1845": (14, 10),
     "v2_t2145": (20, 16),  # my leader's portrait sits lower in this board
+    "vivo_1210_21m30": (3, 18),  # live read the opponent's 3 as unknown and kept a stale 14
 }
+LEADERS_AVAILABLE = [name for name in LEADERS if (FIELD_DIR / f"{name}.png").is_file()]
 
 
-@pytest.mark.skipif(not AVAILABLE, reason=f"no field frames in {FIELD_DIR}")
-@pytest.mark.parametrize("name", AVAILABLE)
+@pytest.mark.skipif(not LEADERS_AVAILABLE, reason=f"no field frames in {FIELD_DIR}")
+@pytest.mark.parametrize("name", LEADERS_AVAILABLE)
 def test_real_frames_show_each_leaders_defense(reader, name):
     field = reader.read(load(name))
 

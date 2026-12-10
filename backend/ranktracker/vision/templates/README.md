@@ -29,6 +29,6 @@ Modelos de números (vecinos más cercanos sobre el histograma de gradientes del
 | Archivo | Muestras |
 | --- | --- |
 | `badge_digits.npz` | 1155 números de insignias (1–9 y un 10, de `samples/fixtures/campo/digitos/`). Los de dos cifras se leen como desconocidos. |
-| `leader_numbers.npz` | 594 escudos de líder (de `samples/fixtures/campo/lider/`). Aún sin muestras de 3, 4 ni 9: se leen como desconocidos hasta agregarlas. |
+| `leader_numbers.npz` | 599 escudos de líder (de `samples/fixtures/campo/lider/`). Aún sin muestras de 4 ni 9: se leen como desconocidos hasta agregarlas. |
 
 El arte de las Cartas no vive aquí: `python -m ranktracker.vision.art` lo descarga del sitio LatAm a `backend/card_art/` (fuera de Git).
