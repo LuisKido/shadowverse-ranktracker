@@ -64,6 +64,20 @@ class AppRecorder:
         if response.status_code != 200:
             self._report(("field",), f"No pude mostrar el campo en la app: {_message(response)}")
 
+    def hand(self, hand: dict) -> None:
+        """Show the app my hand as live reads it (ticket 14): the live board shows it, and
+        the app keeps it as the hand at the start of my turn."""
+        response = self._http.put("/api/live/hand", json=hand)
+        if response.status_code != 200:
+            self._report(("hand",), f"No pude mostrar tu mano en la app: {_message(response)}")
+
+    def my_list(self) -> list[int]:
+        """The cards of the list of the match in the app, where my hand is looked for
+        first; none before the match is in the app."""
+        if self._match is None:
+            return []
+        return [card["card_id"] for card in self._match["deck_list"]["cards"]]
+
     def combat(self, event: CombatEvent) -> None:
         """Record an attack or a destroyed follower that live deduced from the field, in
         the app's turn in progress (ticket 28)."""

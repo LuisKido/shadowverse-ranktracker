@@ -7,7 +7,8 @@ greyscale art region at a quarter of its size. A patch from the middle of the po
 for in each candidate's art at several scales (normalized correlation): the game's
 crop differs per card, so the scale is not fixed.
 
-    python -m ranktracker.vision.art     downloads the art the local catalog is missing"""
+    python -m ranktracker.vision.art     downloads the art the local catalog is missing
+                                         (of every card: my hand holds spells and amulets)"""
 
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -194,10 +195,11 @@ def main() -> None:
     from ranktracker.latam import LatamSiteClient
     from ranktracker.vision.scan import catalog_cards
 
-    cards = [card for card in catalog_cards() if card.type == FOLLOWER_TYPE]
+    # Every card: followers for the field, and spells and amulets too for my hand (ticket 14).
+    cards = catalog_cards()
     hashes = [image_hash for card in cards for image_hash in (card.card_image_hash, card.evo_card_image_hash) if image_hash]
     library = ArtLibrary()
-    print(f"Arte de {len(cards)} Seguidores ({len(set(hashes))} imágenes) en {ART_DIR}...", flush=True)
+    print(f"Arte de {len(cards)} Cartas ({len(set(hashes))} imágenes) en {ART_DIR}...", flush=True)
     fetched = download_art(library, hashes, LatamSiteClient().fetch_card_image)
     print(f"Listo: {fetched} imágenes nuevas.")
 

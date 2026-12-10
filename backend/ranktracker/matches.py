@@ -14,7 +14,7 @@ from ranktracker.decks import DeckListOfDeck, Decks
 from ranktracker.fusion import FusionState, fusion_doubt
 from ranktracker.latam import Card
 from ranktracker.play_points import play_doubt
-from ranktracker.tables import cards, deck_lists, decks, match_events, matches, mulligan_cards, opponent_tags, preferences
+from ranktracker.tables import cards, deck_lists, decks, match_events, match_hands, matches, mulligan_cards, opponent_tags, preferences
 from ranktracker.tags import normalize_tag, tag_key
 
 TurnOrder = Literal["first", "second"]
@@ -131,6 +131,26 @@ class Mulligan:
 
 
 @dataclass(frozen=True)
+class KeptHandCard:
+    card_id: int | None
+    """None: live found the card but not which one it is."""
+    card_name: str | None
+    cost: int | None
+    """As shown, maybe reduced; None if not read."""
+    doubtful: bool
+
+
+@dataclass(frozen=True)
+class TurnHand:
+    """My hand at the start of one of my turns, as live read it (ticket 14 of phase 2)."""
+
+    turn_number: int
+    count: int | None
+    """What the game's hand counter said: more than the cards are cards not even seen."""
+    cards: list[KeptHandCard]
+
+
+@dataclass(frozen=True)
 class Match:
     id: int
     deck_list: DeckListOfDeck
@@ -150,6 +170,7 @@ class Match:
     mulligan: Mulligan | None
     opponent_tags: list[str]
     detected: bool  # recorded by the screen detector (Phase 2), not by hand
+    hands: list[TurnHand] = field(default_factory=list)  # my hand at the start of my turns, as live read it
 
 
 @dataclass(frozen=True)
@@ -469,10 +490,10 @@ class Matches:
         ]
 
     def delete(self, match_id: int) -> None:
-        """Deletes the match with its events, mulligan and opponent tags."""
+        """Deletes the match with its events, mulligan, opponent tags and hands."""
         with self._engine.begin() as connection:
             self._existing(connection, match_id)
-            for child in (match_events, mulligan_cards, opponent_tags):
+            for child in (match_events, mulligan_cards, opponent_tags, match_hands):
                 connection.execute(delete(child).where(child.c.match_id == match_id))
             connection.execute(delete(matches).where(matches.c.id == match_id))
 
@@ -516,6 +537,7 @@ class Matches:
             tags = connection.scalars(
                 select(opponent_tags.c.tag).where(opponent_tags.c.match_id == match_id).order_by(opponent_tags.c.id)
             ).all()
+            hands = self._hands(connection, match_id)
         return Match(
             id=row.id,
             deck_list=self._decks.deck_list(row.deck_list_id),
@@ -535,7 +557,71 @@ class Matches:
             mulligan=mulligan,
             opponent_tags=list(tags),
             detected=row.detected,
+            hands=hands,
         )
+
+    def keep_hand(self, cards: list[tuple[int | None, int | None, bool]], count: int | None) -> None:
+        """Keeps my hand as live read it, (card_id, cost, doubtful) left to right, as the
+        hand at the start of my turn in progress: the fullest one read before my first
+        play of the turn (the card drawn may not have reached my hand yet; one with fewer
+        cards is one being played). Outside my turn, or without a match, nothing."""
+        size = count if count is not None else len(cards)
+        with self._engine.begin() as connection:
+            match_id = self._current_id(connection)
+            if match_id is None:
+                return
+            row = self._existing(connection, match_id)
+            turn = turn_at(row.turn_order, row.turn_index)
+            if turn.player != "me":
+                return
+            played = connection.scalar(
+                select(func.count())
+                .select_from(match_events)
+                .where(
+                    match_events.c.match_id == match_id,
+                    match_events.c.player == "me",
+                    match_events.c.kind == "card_play",
+                    match_events.c.turn_number == turn.number,
+                )
+            )
+            if played:
+                return
+            kept = connection.execute(
+                select(match_hands).where(match_hands.c.match_id == match_id, match_hands.c.turn_number == turn.number)
+            ).one_or_none()
+            if kept is not None and (kept.count if kept.count is not None else len(kept.cards)) > size:
+                return
+            values = {
+                "count": count,
+                "cards": [{"card_id": card_id, "cost": cost, "doubtful": doubtful} for card_id, cost, doubtful in cards],
+            }
+            if kept is None:
+                connection.execute(insert(match_hands).values(match_id=match_id, turn_number=turn.number, **values))
+            else:
+                connection.execute(update(match_hands).where(match_hands.c.id == kept.id).values(**values))
+
+    def _hands(self, connection: Connection, match_id: int) -> list[TurnHand]:
+        rows = connection.execute(
+            select(match_hands).where(match_hands.c.match_id == match_id).order_by(match_hands.c.turn_number)
+        ).all()
+        card_ids = {card["card_id"] for row in rows for card in row.cards if card["card_id"] is not None}
+        names = dict(connection.execute(select(cards.c.card_id, cards.c.name).where(cards.c.card_id.in_(card_ids))).all())
+        return [
+            TurnHand(
+                turn_number=row.turn_number,
+                count=row.count,
+                cards=[
+                    KeptHandCard(
+                        card_id=card["card_id"] if card["card_id"] in names else None,
+                        card_name=names.get(card["card_id"]),
+                        cost=card["cost"],
+                        doubtful=card["doubtful"] and card["card_id"] in names,
+                    )
+                    for card in row.cards
+                ],
+            )
+            for row in rows
+        ]
 
     def _existing(self, connection: Connection, match_id: int):
         row = connection.execute(select(matches).where(matches.c.id == match_id)).one_or_none()

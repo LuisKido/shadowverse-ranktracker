@@ -52,6 +52,36 @@ describe("TurnLog", () => {
     expect(chips[0]).toHaveClass("is-attack");
   });
 
+  it("shows my hand at the start of each of my turns, as live read it", async () => {
+    const server = fakeMatchServer();
+    await server.detectorStarts("first");
+    const match = {
+      ...server.current!,
+      hands: [
+        {
+          turn_number: 1,
+          count: 4,
+          cards: [
+            { card_id: PHILDAU, card_name: "Phildau, Guardia Leonino", cost: 2, doubtful: false },
+            { card_id: 10123130, card_name: "Zirconia, Guardia Coronacero", cost: 4, doubtful: true },
+            { card_id: null, card_name: null, cost: 3, doubtful: false },
+          ],
+        },
+      ],
+    };
+
+    render(<TurnLog match={match} warnings={new Map()} />);
+
+    const hand = screen.getByRole("list", { name: "Tu mano en Tu Turno 1" });
+    expect(within(hand).getAllByRole("listitem").map((card) => card.textContent)).toEqual([
+      "2Phildau, Guardia Leonino",
+      "4Zirconia, Guardia Coronacero?",
+      "3Carta sin leer",
+      "Carta sin ver",
+    ]);
+    expect(within(hand).getAllByRole("listitem")[1]).toHaveClass("is-doubtful");
+  });
+
   it("flags a play that costs more than the player's play points, with why", async () => {
     const server = fakeMatchServer();
     await server.detectorStarts("first");

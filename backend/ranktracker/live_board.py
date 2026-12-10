@@ -9,6 +9,7 @@ import math
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from dataclasses import field as dataclass_field
 
 from collections import Counter
 from itertools import product
@@ -65,6 +66,49 @@ class LiveField:
             me=self._field.me,
             age_seconds=round(self._clock() - self._since, 1),
         )
+
+
+@dataclass(frozen=True)
+class ReadHandCard:
+    card_id: int | None
+    """None: live found the card but not which one it is."""
+    cost: int | None
+    """As shown, maybe reduced; None if not read."""
+    doubtful: bool = False
+    """card_id is the likeliest card, not clearly it."""
+
+
+@dataclass(frozen=True)
+class ReadHand:
+    """My hand as live reads it on the screen (ticket 14 of phase 2)."""
+
+    count: int | None
+    """What the game's hand counter says: more than the cards found are cards not seen."""
+    cards: list[ReadHandCard]
+    """Left to right, as on the screen."""
+    my_turn: bool = True
+    """Read during my turn."""
+    age_seconds: float = 0.0
+
+
+class LiveHand:
+    """My hand as live last read it: in memory, like the field."""
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock = clock
+        self._hand: ReadHand | None = None
+        self._since = 0.0
+
+    def set(self, hand: ReadHand) -> None:
+        self._hand, self._since = hand, self._clock()
+
+    def clear(self) -> None:
+        self._hand = None
+
+    def current(self) -> ReadHand | None:
+        if self._hand is None:
+            return None
+        return replace(self._hand, age_seconds=round(self._clock() - self._since, 1))
 
 
 @dataclass(frozen=True)
@@ -130,6 +174,8 @@ class MyCardOnTurn:
     hand_chance: float | None = None
     draw_chance: float | None = None
     """For a card I may have drawn: as its DeckCard says. None for the known hand."""
+    doubtful: bool = False
+    """In my hand as read, as the likeliest card, not clearly it."""
 
 
 OPENING_HAND = 4
@@ -229,8 +275,9 @@ class MyOutlook:
     mulligan_known: bool
     """Whether the match has its mulligan: without it, the known hand is only the cards added."""
     hand: list[MyCardOnTurn]
-    """What I know I hold: the hand after the mulligan, plus the cards added to my hand,
-    minus the cards I played. Ordinary draws are not detected yet."""
+    """What I know I hold: my hand as live read it on the screen (cost as shown), or
+    without a reading, the hand after the mulligan, plus the cards added to my hand,
+    minus the cards I played (ordinary draws are not detected)."""
     playable: list[MyCardOnTurn]
     """The rest of my list I can pay this turn: cards I may have drawn. Best first."""
     deck: DeckState
@@ -244,6 +291,13 @@ class MyOutlook:
     plans_of: int
     """What the usual plays' times are out of: matches that got to the turn, or my turns
     of the phase I played something on. 0 for plans by cost."""
+    hand_read: bool = False
+    """Whether hand comes from live's reading of the screen."""
+    hand_age_seconds: float | None = None
+    """How long ago live read it."""
+    unread: list[int | None] = dataclass_field(default_factory=list)
+    """The cards in my hand live could not tell, by their cost as shown (None: not read,
+    or not even seen: the hand counter says more than the cards found)."""
 
 
 @dataclass(frozen=True)
@@ -261,15 +315,17 @@ def build_board(
     known: dict[int, Card],
     small_sample: int = DEFAULT_SMALL_SAMPLE,
     effects: dict[int, CardEffects] | None = None,
+    hand: ReadHand | None = None,
 ) -> LiveBoard:
-    """known: the catalog cards of the match's events and mulligan, and of the cards their
-    effects generate, by card id. effects: card_effects.json, by base card id."""
+    """known: the catalog cards of the match's events, mulligan and read hand, and of the
+    cards their effects generate, by card id. effects: card_effects.json, by base card id.
+    hand: my hand as live read it, if it did."""
     base_of = {card_id: card.base_card_id for card_id, card in known.items()}
     return LiveBoard(
         match_id=match.id,
         field=field,
         opponent=_opponent(match, stats, base_of, small_sample),
-        mine=_mine(match, field, stats, known, small_sample, effects or {}),
+        mine=_mine(match, field, stats, known, small_sample, effects or {}, hand),
     )
 
 
@@ -326,7 +382,13 @@ def _opponent(match: Match, stats: Stats, base_of: dict[int, int], small_sample:
 
 
 def _mine(
-    match: Match, field: BoardField | None, stats: Stats, known: dict[int, Card], small_sample: int, effects: dict[int, CardEffects]
+    match: Match,
+    field: BoardField | None,
+    stats: Stats,
+    known: dict[int, Card],
+    small_sample: int,
+    effects: dict[int, CardEffects],
+    read_hand: ReadHand | None = None,
 ) -> MyOutlook:
     turn = _turn_of(match, "me")
     # Every deck of mine that carries a card counts, as in the live mulligan: a new
@@ -397,13 +459,31 @@ def _mine(
                         deduced[(event.turn_number, generated)] += 1
                 banished = banished or effect.banishes_duplicates
 
-    def entry(base: int, copies: int) -> MyCardOnTurn:
+    def entry(base: int, copies: int, shown_cost: int | None = None) -> MyCardOnTurn:
         stats_of = by_base.get(base)
         name, cost = (stats_of.name, stats_of.cost) if stats_of else names[base]
-        return _in_phase(base, name, cost, copies, stats_of, phase_of(turn))
+        return _in_phase(base, name, cost if shown_cost is None else shown_cost, copies, stats_of, phase_of(turn))
 
-    known_hand = [entry(base, copies) for base, copies in hand.items() if copies > 0]
-    known_hand.sort(key=lambda card: (card.cost, card.name))
+    unread: list[int | None] = []
+    unknown_override: int | None = None
+    if read_hand is not None:
+        # The screen shows my hand: what I hold, and so what left my deck, is known.
+        groups: Counter[tuple[int, int | None, bool]] = Counter()
+        for card in read_hand.cards:
+            if card.card_id in known:
+                groups[(known[card.card_id].base_card_id, card.cost, card.doubtful)] += 1
+            else:
+                unread.append(card.cost)
+        unread += [None] * max((read_hand.count or 0) - len(read_hand.cards), 0)
+        hand = Counter()
+        for (base, _, _), copies in groups.items():
+            hand[base] += copies
+        seen = Counter({base: min(copies, played[base] + hand[base]) for base, copies in in_list.items()})
+        unknown_override = len(unread)
+        known_hand = [replace(entry(base, copies, cost), doubtful=doubtful) for (base, cost, doubtful), copies in groups.items()]
+    else:
+        known_hand = [entry(base, copies) for base, copies in hand.items() if copies > 0]
+    known_hand.sort(key=lambda card: (card.cost, card.name, card.doubtful))
 
     pp = max_play_points(turn, "me", match.turn_order)
     playable = [
@@ -412,7 +492,7 @@ def _mine(
         if hand[base] == 0 and copies > played[base] and names[base][1] <= pp
     ]
     playable.sort(key=lambda card: (-(card.adjusted if card.adjusted is not None else -1), card.cost, card.name))
-    deck = _deck(match, in_list, seen, drawn_played, effect_draws, banished, over_copies, names, effects)
+    deck = _deck(match, in_list, seen, drawn_played, effect_draws, banished, over_copies, names, effects, unknown_override)
     left = {card.base_card_id: card for card in deck.cards}
     # Only the cards I may hold: with my whole hand known, or every copy seen, it is none of them.
     playable = [
@@ -422,10 +502,11 @@ def _mine(
     ]
     free = FIELD_PLACES - (len(field.me) if field is not None else 0)
     history = stats.my_turn_plays(Filters(deck_id=match.deck_list.deck_id, turn_order=match.turn_order, mode=match.mode, format=match.format))
-    plans, source, plans_of = _usual_plans(
-        history, turn, Counter({card.base_card_id: card.copies for card in known_hand}), left, names, types, pp, free,
-        lambda base: _edge(entry(base, 1)),
-    )
+    shown = {**names, **{card.base_card_id: (card.name, card.cost) for card in known_hand}}  # a cost reduced in my hand
+    held: Counter[int] = Counter()
+    for card in known_hand:
+        held[card.base_card_id] += card.copies
+    plans, source, plans_of = _usual_plans(history, turn, held, left, shown, types, pp, free, lambda base: _edge(entry(base, 1)))
     if not plans:
         plans, source, plans_of = _plans(known_hand, playable, pp, free, types), "cost", 0
     return MyOutlook(
@@ -440,6 +521,9 @@ def _mine(
         plans=plans,
         plans_source=source,
         plans_of=plans_of,
+        hand_read=read_hand is not None,
+        hand_age_seconds=read_hand.age_seconds if read_hand is not None else None,
+        unread=unread,
     )
 
 
@@ -453,6 +537,7 @@ def _deck(
     over_copies: set[int],
     names: dict[int, tuple[str, int]],
     effects: dict[int, CardEffects],
+    unknown_override: int | None = None,
 ) -> DeckState:
     started = max([turn.number for turn in match.turns if turn.player == "me"], default=0)
     if match.current_turn.player == "me":
@@ -462,7 +547,7 @@ def _deck(
     opening_unknown = 0 if match.mulligan is not None else OPENING_HAND
     unknown_in_hand = opening_unknown + draws + known_effect_draws - drawn_played
     effect_draws = known_effect_draws + max(-unknown_in_hand, 0)  # more drawn cards played than draws: effects drew them
-    unknown_in_hand = max(unknown_in_hand, 0)
+    unknown_in_hand = max(unknown_in_hand, 0) if unknown_override is None else unknown_override
     left = {base: copies - seen[base] for base, copies in in_list.items()}  # never below 0: plays are capped
     if banished:  # one copy of each card stays in the deck; the unknown cards in my hand may be second copies
         left = {base: min(copies, 1) for base, copies in left.items()}

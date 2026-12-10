@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import type { ApiClient, Card, EventKind, Match, MatchEvent, Turn, Warning } from "./api";
+import type { ApiClient, Card, EventKind, Match, MatchEvent, Turn, TurnHand, Warning } from "./api";
 import { CardPicker, type ExtraRow, type PickerCard } from "./CardPicker";
 import { CLASS_NAMES, classSlug } from "./classes";
 import { ClosePanel } from "./ClosePanel";
@@ -304,9 +304,11 @@ export function TurnLog({
       {turns.map((turn) => {
         const label = turnLabel(turn);
         const events = eventsOf(turn);
+        const hand = turn.player === "me" ? match.hands?.find((each) => each.turn_number === turn.number) : undefined;
         return (
           <div key={label} className={`turn-log-entry ${turn.player === "me" ? "is-mine" : "is-theirs"}`}>
             <span className="turn-log-label">{label}</span>
+            {hand && <HandLine hand={hand} label={label} />}
             <ul aria-label={label}>
               {events.length === 0 && <li className="muted">—</li>}
               {events.map((event) => {
@@ -351,6 +353,34 @@ export function TurnLog({
         );
       })}
     </section>
+  );
+}
+
+/** My hand at the start of a turn of mine, as live read it: "?" where it was not clearly the card. */
+function HandLine({ hand, label }: { hand: TurnHand; label: string }) {
+  const unseen = Math.max((hand.count ?? 0) - hand.cards.length, 0);
+  return (
+    <div className="turn-log-hand">
+      <span className="muted">Tu mano:</span>
+      <ul aria-label={`Tu mano en ${label}`}>
+        {hand.cards.map((card, index) => (
+          <li
+            key={index}
+            className={`hand-card${card.doubtful ? " is-doubtful" : ""}${card.card_id === null ? " is-unread" : ""}`}
+            title={card.doubtful ? "No es claramente esta Carta: es la que más se parece" : undefined}
+          >
+            {card.cost !== null && <span className="card-cost">{card.cost}</span>}
+            {card.card_id === null ? "Carta sin leer" : card.card_name}
+            {card.doubtful && "?"}
+          </li>
+        ))}
+        {Array.from({ length: unseen }, (_, index) => (
+          <li key={`unseen-${index}`} className="hand-card is-unread" title="El contador de tu mano decía más Cartas de las que se vieron">
+            Carta sin ver
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

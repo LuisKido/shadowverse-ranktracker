@@ -34,7 +34,7 @@ from ranktracker.matches import (
     TurnNotReached,
     TurnOrder,
 )
-from ranktracker.live_board import BoardField, BoardFollower, LiveBoard, LiveField, build_board
+from ranktracker.live_board import BoardField, BoardFollower, LiveBoard, LiveField, LiveHand, ReadHand, ReadHandCard, build_board
 from ranktracker.live_mulligan import LiveCard, LiveMulligan, LiveMulliganView, SideAdvice
 from ranktracker.stats import DEFAULT_SMALL_SAMPLE, Filters, Stats
 from ranktracker.tags import BlankTag
@@ -129,6 +129,21 @@ class LiveFieldBody(BaseModel):
     me: list[LiveFollowerBody] = []
 
 
+class LiveHandCardBody(BaseModel):
+    card_id: int | None = None
+    cost: int | None = None
+    doubtful: bool = False
+
+
+class LiveHandBody(BaseModel):
+    """My hand as live reads it (ticket 14 of phase 2): the cards left to right, and what
+    the hand counter says."""
+
+    count: int | None = None
+    my_turn: bool = True
+    cards: list[LiveHandCardBody] = []
+
+
 class LiveMulliganBody(BaseModel):
     deck_list_id: int
     cards: list[int]
@@ -184,6 +199,7 @@ def create_app(
     card_thumbnails = CardThumbnails(lambda image_hash: latam_source.fetch_card_image(image_hash), card_thumbs_dir)
     live_mulligan = LiveMulligan()
     live_field = LiveField(clock) if clock else LiveField()
+    live_hand = LiveHand(clock) if clock else LiveHand()
     fusion_check = FusionCheck(clock) if clock else FusionCheck()
 
     def resolve_fusions() -> None:
@@ -373,6 +389,7 @@ def create_app(
     def close_match(match_id: int, body: CloseMatchBody):
         closed = matches.close(match_id, **body.model_dump())
         live_field.clear()
+        live_hand.clear()
         fusion_check.clear()
         return closed
 
@@ -435,6 +452,15 @@ def create_app(
         resolve_fusions()
         return {"ok": True}
 
+    @app.put("/api/live/hand")
+    def report_live_hand(body: LiveHandBody):
+        """`live` reports my hand each time its reading settles on something new."""
+        cards = [ReadHandCard(card_id=entry.card_id, cost=entry.cost, doubtful=entry.doubtful) for entry in body.cards]
+        live_hand.set(ReadHand(count=body.count, cards=cards, my_turn=body.my_turn))
+        if body.my_turn:
+            matches.keep_hand([(card.card_id, card.cost, card.doubtful) for card in cards], body.count)
+        return {"ok": True}
+
     @app.get("/api/live/board")
     def current_live_board(small_sample: SmallSample = DEFAULT_SMALL_SAMPLE) -> LiveBoard | None:
         """The coach's board of the match in progress, or None."""
@@ -445,6 +471,9 @@ def create_app(
         card_ids = {event.card_id for event in match.events}
         if match.mulligan is not None:
             card_ids |= {entry.card_id for entry in match.mulligan.opening_hand + match.mulligan.replacements}
+        hand = live_hand.current()
+        if hand is not None:
+            card_ids |= {card.card_id for card in hand.cards if card.card_id is not None}
         known = catalog.cards_by_id(card_ids)
         generated = {
             card_id
@@ -453,7 +482,7 @@ def create_app(
             for card_id in effect.generates
         }
         known |= catalog.cards_by_id(generated - known.keys())
-        return build_board(match, live_field.current(), stats, known, small_sample, card_effects)
+        return build_board(match, live_field.current(), stats, known, small_sample, card_effects, hand)
 
     @app.put("/api/live/mulligan")
     def report_live_mulligan(body: LiveMulliganBody):

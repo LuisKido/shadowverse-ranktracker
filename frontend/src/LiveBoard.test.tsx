@@ -94,6 +94,27 @@ const board: LiveBoard = {
     ],
     plans_source: "turn",
     plans_of: 16,
+    hand_read: false,
+    hand_age_seconds: null,
+    unread: [],
+  },
+};
+
+/** My hand as live read it on my turn 3: Phildau ×2, an Albert not clearly it, and a dear Amalia. */
+const read: LiveBoard = {
+  ...board,
+  mine: {
+    ...board.mine,
+    hand_read: true,
+    hand_age_seconds: 1,
+    hand: [
+      { ...board.mine.hand[0], doubtful: false },
+      { ...board.mine.hand[1], doubtful: true },
+      { base_card_id: 10123140, name: "Amalia, Paladina Aceroluz", cost: 8, copies: 1, in_phase: null, deck: group(40, 22), adjusted: null, suggestion: "few_data", hand_chance: null, draw_chance: null, doubtful: false },
+    ],
+    playable: [],
+    deck: { ...board.mine.deck, unknown_in_hand: 0 },
+    unread: [],
   },
 };
 
@@ -255,6 +276,38 @@ describe("LiveBoardPanel", () => {
     expect(note).toHaveAttribute("title", "Albert, Sable de Levin, Amalia, Paladina Aceroluz");
   });
 
+  it("shows my hand as read on the screen, with a question mark where it is not clearly the card and the dear ones dimmed", () => {
+    render(<LiveBoardPanel board={read} />);
+
+    const mine = screen.getByRole("region", { name: "Tu mano en tu Turno 3" });
+    expect(within(mine).queryByRole("list", { name: "Sabes que tienes" })).not.toBeInTheDocument();
+    const [phildau, albert, amalia] = within(within(mine).getByRole("list", { name: "Tu mano" })).getAllByRole("listitem");
+    expect(phildau).toHaveTextContent("Phildau, Guardia Leonino ×2");
+    expect(phildau).toHaveTextContent("Juégalaganaste 15 de 20");
+    expect(albert).toHaveTextContent("Albert, Sable de Levin?");
+    expect(albert).toHaveClass("is-doubtful");
+    expect(albert).toHaveAttribute("title", expect.stringContaining("No es claramente esta Carta"));
+    expect(amalia).toHaveClass("is-unpayable");
+    expect(phildau).not.toHaveClass("is-unpayable");
+    expect(mine).not.toHaveTextContent("robaste");
+    expect(within(mine).queryByRole("list", { name: "Quizás tienes y puedes pagar" })).not.toBeInTheDocument();
+  });
+
+  it("shows the cards of my hand that could not be read, and what they may be", () => {
+    render(<LiveBoardPanel board={{ ...read, mine: { ...read.mine, unread: [3, null], playable: board.mine.playable, deck: board.mine.deck } }} />);
+
+    const mine = screen.getByRole("region", { name: "Tu mano en tu Turno 3" });
+    const cards = within(within(mine).getByRole("list", { name: "Tu mano" })).getAllByRole("listitem");
+    expect(cards.slice(3).map((card) => card.textContent)).toEqual(["3Carta sin leer", "Carta sin leer"]);
+    expect(within(mine).getByRole("list", { name: "Quizás tienes y puedes pagar" })).toBeInTheDocument();
+  });
+
+  it("says how old the hand read is when live may have stopped", () => {
+    render(<LiveBoardPanel board={{ ...read, mine: { ...read.mine, hand_age_seconds: 14 } }} />);
+
+    expect(screen.getByText("Mano de hace 14 s")).toBeInTheDocument();
+  });
+
   it("says how many cards of my hand are unknown", () => {
     render(<LiveBoardPanel board={board} />);
 
@@ -272,7 +325,7 @@ describe("LiveBoardPanel", () => {
       ...board,
       field: null,
       opponent: { opponent_class_id: null, tag: null, turn_number: 1, phase: "early", play_points: 1, matches: group(0, 0), reached: 0, plays: [] },
-      mine: { turn_number: 1, phase: "early", play_points: 1, extra_play_point: false, mulligan_known: true, hand: [], playable: [], deck: { total: 40, draws: 0, effect_draws: 0, in_deck: 36, unknown_in_hand: 0, over_copies: [], without_effects: [], cards: [] } , plans: [], plans_source: "cost", plans_of: 0 },
+      mine: { turn_number: 1, phase: "early", play_points: 1, extra_play_point: false, mulligan_known: true, hand: [], playable: [], deck: { total: 40, draws: 0, effect_draws: 0, in_deck: 36, unknown_in_hand: 0, over_copies: [], without_effects: [], cards: [] } , plans: [], plans_source: "cost", plans_of: 0, hand_read: false, hand_age_seconds: null, unread: [] },
     };
     render(<LiveBoardPanel board={early} />);
 

@@ -128,6 +128,16 @@ export type Match = {
   opponent_tags: string[];
   /** Recorded by the screen detector (Phase 2), not by hand. */
   detected: boolean;
+  /** My hand at the start of my turns, as live read it (ticket 14 of phase 2). */
+  hands?: TurnHand[];
+};
+
+/** My hand at the start of one of my turns, as live read it: a card with no card_id was found but
+ * not told; count (the game's hand counter) beyond the cards are cards not even seen. */
+export type TurnHand = {
+  turn_number: number;
+  count: number | null;
+  cards: { card_id: number | null; card_name: string | null; cost: number | null; doubtful: boolean }[];
 };
 
 /** A row of the match history. */
@@ -268,6 +278,8 @@ export type MyCardOnTurn = {
   /** For a card I may have drawn, as its deck card says; null for the known hand. */
   hand_chance: number | null;
   draw_chance: number | null;
+  /** In my hand as live read it, as the likeliest card, not clearly it. */
+  doubtful?: boolean;
 };
 
 /** A card left in my deck, or among the unknown cards in my hand (tickets 13 and 24 of phase 2). */
@@ -325,7 +337,8 @@ export type LiveBoard = {
     extra_play_point: boolean;
     /** Whether the match has its mulligan: without it, the known hand is only the cards added. */
     mulligan_known: boolean;
-    /** What I know I hold: mulligan + cards added − cards played. Ordinary draws are not detected yet. */
+    /** What I hold: as live read it on the screen (cost as shown), or without a reading, mulligan + cards
+     * added − cards played (ordinary draws are not detected). */
     hand: MyCardOnTurn[];
     /** The rest of my list I can pay this turn: cards I may have drawn. Best first. */
     playable: MyCardOnTurn[];
@@ -353,6 +366,12 @@ export type LiveBoard = {
     plans_source: "turn" | "phase" | "cost";
     /** What a usual play's times are out of; 0 for plans by cost. */
     plans_of: number;
+    /** Whether hand comes from live's reading of the screen (ticket 14 of phase 2). */
+    hand_read: boolean;
+    /** How long ago live read it; null without a reading. */
+    hand_age_seconds: number | null;
+    /** The cards in my hand live could not tell, by their cost as shown (null: not read or not seen). */
+    unread: (number | null)[];
   };
 };
 

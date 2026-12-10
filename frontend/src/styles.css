@@ -1776,6 +1776,45 @@ textarea:focus-visible {
   grid-template-columns: auto auto 1fr auto auto;
 }
 
+/* My hand as live read it (ticket 14): "?" where it is not clearly the card, dimmed what I cannot pay. */
+.live-my-card.is-doubtful {
+  outline: 1px dashed var(--warning);
+  outline-offset: -1px;
+}
+
+.live-my-card.is-unpayable {
+  opacity: 0.5;
+}
+
+.live-hand .is-unread {
+  grid-template-columns: auto 1fr;
+  border: 1px dashed var(--border);
+  background: transparent;
+}
+
+/* My hand at the start of a turn of mine, in the turn log. */
+.turn-log-hand {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: 0.8rem;
+}
+
+.turn-log-hand .hand-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.turn-log-hand .hand-card.is-unread {
+  border-style: dashed;
+  color: var(--text-muted);
+}
+
 .live-chance {
   display: flex;
   flex-direction: column;

@@ -429,3 +429,20 @@ def test_a_combat_event_is_recorded_in_the_turn_it_happened_in_even_once_the_nex
         ("attack", "opponent", 1),
         ("opponent_destroyed", "me", 1),
     ]
+
+
+def test_my_hand_live_reads_is_shown_in_the_app(client, recorder, deck_list_id):
+    recorder.sync(detected(turns=[("me", 1, 10.0)]))
+
+    recorder.hand({"count": 1, "my_turn": True, "cards": [{"card_id": PHILDAU, "cost": 2, "doubtful": False}]})
+
+    mine = client.get("/api/live/board").json()["mine"]
+    assert (mine["hand_read"], [card["base_card_id"] for card in mine["hand"]]) == (True, [PHILDAU])
+
+
+def test_my_hand_is_looked_for_among_the_cards_of_the_list_of_the_match_in_the_app(client, recorder):
+    assert recorder.my_list() == []  # no match yet
+
+    recorder.sync(detected(turns=[("me", 1, 10.0)]))
+
+    assert {PHILDAU, AMALIA, COCHERA} <= set(recorder.my_list())

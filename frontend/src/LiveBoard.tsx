@@ -221,18 +221,20 @@ function chance(value: number | null | undefined): string {
 }
 
 /**
- * My hand on my turn, compact like the live mulligan: what I know I hold (the hand after
- * the mulligan, plus the cards added to it, minus the ones played: ordinary draws are not
- * detected yet), the cards of my deck I can pay this turn, the likeliest in my hand first,
- * and folded, the dearer ones. Each card I can pay says how likely I hold one among the
- * unknown cards in my hand (ticket 24 of phase 2) and whether playing it on this turn
- * went with winning; the sentences behind the symbols are in the tooltips.
+ * My hand on my turn, compact like the live mulligan. With live reading it on the screen
+ * (ticket 14 of phase 2), my hand as read: by cost, the ones I cannot pay this turn dimmed,
+ * "?" where it is not clearly the card, and the cards it could not tell. Without a reading,
+ * what I know I hold (the hand after the mulligan, plus the cards added to it, minus the
+ * ones played: ordinary draws are not detected). Then the cards of my deck I can pay this
+ * turn that I may hold, the likeliest first, and folded, the dearer ones. Each card I can
+ * pay says how likely I hold one among the unknown cards in my hand (ticket 24 of phase 2)
+ * and whether playing it on this turn went with winning; the sentences behind the symbols
+ * are in the tooltips.
  */
 function MinePanel({ board }: { board: LiveBoard }) {
   const { mine } = board;
   const turn = mine.turn_number;
   const title = `Tu mano en tu Turno ${turn}`;
-  const unknown = mine.deck.unknown_in_hand;
   const payable = [...mine.playable].sort((a, b) => (b.hand_chance ?? 0) - (a.hand_chance ?? 0));
   const dearer = mine.deck.cards.filter((card) => card.cost > mine.play_points);
   const phase = PHASE[mine.phase].turns;
@@ -260,27 +262,14 @@ function MinePanel({ board }: { board: LiveBoard }) {
           </ul>
         </>
       )}
-      <h4 className="live-subtitle">Sabes que tienes</h4>
-      {!mine.mulligan_known && (
-        <p className="muted">Sin Mulligan registrado: solo ves las Cartas que te llegaron por efectos. Regístralo para ver tu mano.</p>
-      )}
-      {mine.hand.length === 0 ? (
-        <p className="muted">No sabes de ninguna Carta en tu mano.</p>
+      {mine.hand_read ? (
+        <ReadHand board={board} phase={phase} />
       ) : (
-        <ul className="live-list live-hand" aria-label="Sabes que tienes">
-          {mine.hand.map((card) => (
-            <MyCard key={card.base_card_id} card={card} phase={phase} />
-          ))}
-        </ul>
-      )}
-      {unknown > 0 && (
-        <p className="live-unknown" title="Tus robos normales todavía no se detectan: lo que robaste puede estar abajo, con la probabilidad de que lo tengas.">
-          {unknown === 1 ? "Y 1 Carta que robaste y no sabes cuál." : `Y ${unknown} Cartas que robaste y no sabes cuáles.`}
-        </p>
+        <KnownHand board={board} phase={phase} />
       )}
       {payable.length > 0 && (
         <>
-          <h4 className="live-subtitle" title="Cartas de tu Lista que pagas este Turno y que podrías tener entre las que robaste sin saber cuáles, con la probabilidad de que tengas alguna.">Quizás tienes y puedes pagar</h4>
+          <h4 className="live-subtitle" title={mine.hand_read ? "Cartas de tu Lista que pagas este Turno y que podrían ser las de tu mano sin leer, con la probabilidad de que tengas alguna." : "Cartas de tu Lista que pagas este Turno y que podrías tener entre las que robaste sin saber cuáles, con la probabilidad de que tengas alguna."}>Quizás tienes y puedes pagar</h4>
           <ul className="live-list live-drawn" aria-label="Quizás tienes y puedes pagar">
             {payable.map((card) => (
               <MyCard key={card.base_card_id} card={card} phase={phase} mayHold />
@@ -302,6 +291,69 @@ function MinePanel({ board }: { board: LiveBoard }) {
   );
 }
 
+/** My hand as live read it on the screen; how old the reading is when live may have stopped. */
+function ReadHand({ board, phase }: { board: LiveBoard; phase: string }) {
+  const { mine } = board;
+  return (
+    <>
+      <h4 className="live-subtitle" title="Leída en la pantalla. ? : no es claramente esa Carta, es la que más se parece.">
+        Tu mano
+      </h4>
+      {mine.hand_age_seconds !== null && mine.hand_age_seconds > STALE_SECONDS && (
+        <p className="muted live-stale">Mano de hace {Math.round(mine.hand_age_seconds)} s</p>
+      )}
+      {mine.hand.length === 0 && mine.unread.length === 0 ? (
+        <p className="muted">Tu mano está vacía.</p>
+      ) : (
+        <ul className="live-list live-hand" aria-label="Tu mano">
+          {mine.hand.map((card) => (
+            <MyCard
+              key={`${card.base_card_id}-${card.cost}-${card.doubtful ? "?" : ""}`}
+              card={card}
+              phase={phase}
+              unpayable={card.cost > mine.play_points}
+            />
+          ))}
+          {mine.unread.map((cost, index) => (
+            <li key={`unread-${index}`} className="live-my-card is-unread" title="No se pudo leer qué Carta es">
+              {cost !== null && <span className="card-cost">{cost}</span>}
+              <span className="live-list-name muted">Carta sin leer</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+/** What I know I hold without a reading of the screen, and how many cards I drew without knowing which. */
+function KnownHand({ board, phase }: { board: LiveBoard; phase: string }) {
+  const { mine } = board;
+  const unknown = mine.deck.unknown_in_hand;
+  return (
+    <>
+      <h4 className="live-subtitle">Sabes que tienes</h4>
+      {!mine.mulligan_known && (
+        <p className="muted">Sin Mulligan registrado: solo ves las Cartas que te llegaron por efectos. Regístralo para ver tu mano.</p>
+      )}
+      {mine.hand.length === 0 ? (
+        <p className="muted">No sabes de ninguna Carta en tu mano.</p>
+      ) : (
+        <ul className="live-list live-hand" aria-label="Sabes que tienes">
+          {mine.hand.map((card) => (
+            <MyCard key={card.base_card_id} card={card} phase={phase} />
+          ))}
+        </ul>
+      )}
+      {unknown > 0 && (
+        <p className="live-unknown" title="Tus robos normales todavía no se detectan: lo que robaste puede estar abajo, con la probabilidad de que lo tengas.">
+          {unknown === 1 ? "Y 1 Carta que robaste y no sabes cuál." : `Y ${unknown} Cartas que robaste y no sabes cuáles.`}
+        </p>
+      )}
+    </>
+  );
+}
+
 /** The chance of holding the card among the unknown cards in my hand. */
 function HandChance({ value }: { value: number | null | undefined }) {
   return (
@@ -312,8 +364,16 @@ function HandChance({ value }: { value: number | null | undefined }) {
   );
 }
 
-/** mayHold: a card of my deck I can pay, not one I know I hold. */
-function MyCard({ card, phase, mayHold = false }: { card: MyCardOnTurn; phase: string; mayHold?: boolean }) {
+type MyCardProps = {
+  card: MyCardOnTurn;
+  phase: string;
+  /** A card of my deck I can pay, not one I know I hold. */
+  mayHold?: boolean;
+  /** A card in my hand that costs more than my play points this turn. */
+  unpayable?: boolean;
+};
+
+function MyCard({ card, phase, mayHold = false, unpayable = false }: MyCardProps) {
   const onTurn = card.in_phase;
   const known = !mayHold;
   const numbers =
@@ -322,15 +382,19 @@ function MyCard({ card, phase, mayHold = false }: { card: MyCardOnTurn; phase: s
       : `Jugada en ${phase} ganaste ${onTurn.wins} de ${onTurn.n} (${percent(onTurn.winrate)})` +
         (card.deck?.winrate != null ? ` · Normalmente ${percent(card.deck.winrate)}` : "");
   const title =
+    (card.doubtful ? "No es claramente esta Carta: es la que más se parece. " : "") +
     `${PLAY_VERDICT[card.suggestion]}. ${numbers}. ${PLAY_CONFIDENCE[card.suggestion]}` +
-    (known ? "" : `. En tu mano ${chance(card.hand_chance)} · Próximo robo ${chance(card.draw_chance)}`);
+    (known ? "" : `. En tu mano ${chance(card.hand_chance)} · Próximo robo ${chance(card.draw_chance)}`) +
+    (unpayable ? ". No la pagas este Turno" : "");
   const kind = card.suggestion.replace("lean_", "").replace("_", "-");
+  const classes = ["live-my-card", `is-${card.suggestion.replace("_", "-")}`, card.doubtful && "is-doubtful", unpayable && "is-unpayable"];
   return (
-    <li className={`live-my-card is-${card.suggestion.replace("_", "-")}`} title={title}>
+    <li className={classes.filter(Boolean).join(" ")} title={title}>
       <span className="card-cost">{card.cost}</span>
       <CardArt cardId={card.base_card_id} />
       <span className="live-list-name">
         {card.name}
+        {card.doubtful && "?"}
         {known && card.copies > 1 && ` ×${card.copies}`}
       </span>
       {!known && <HandChance value={card.hand_chance} />}

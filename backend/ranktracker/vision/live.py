@@ -4,7 +4,7 @@ Capture), so nothing has to be recording.
 
     python -m ranktracker.vision.live
     python -m ranktracker.vision.live --video "samples/grabaciones/partida.mp4"
-    python -m ranktracker.vision.live --campo     also shows the field as it changes
+    python -m ranktracker.vision.live --campo     also shows the field and my hand as they change
 """
 
 import argparse
@@ -270,16 +270,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--lista", type=int, help="fija la Lista por su id (por defecto, la elegida en la app en cada Partida)")
     parser.add_argument("--app", default=DEFAULT_APP_URL, help="dirección del backend de la app")
     parser.add_argument("--sin-app", action="store_true", help="solo mostrar en consola, sin registrar en la app")
-    parser.add_argument("--campo", action="store_true", help="mostrar también el campo: Seguidores y defensa de los líderes")
+    parser.add_argument("--campo", action="store_true", help="mostrar también el campo (Seguidores y defensa de los líderes) y tu mano")
     args = parser.parse_args(argv)
 
     cards = catalog_cards()
-    record = deal = publish_field = combat = None
+    record = deal = publish_field = combat = publish_hand = None
+    my_list: Callable[[], list[int]] = lambda: []
     if not args.sin_app:
         recording = _app_recording(args.app, args.mazo, args.lista, cards)
         if recording is None:
             return 1
-        record, deal, publish_field, combat = recording
+        record, deal, publish_field, combat, publish_hand, my_list = recording
 
     if args.video:
         frames = paced(sample_frames(args.video, args.every), args.velocidad)
@@ -301,7 +302,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     frames = _saving_on_key(frames, FrameHistory(HISTORY_SECONDS))
     print(f"Esperando una Partida... (G guarda las imágenes de los últimos {HISTORY_SECONDS:g} s; Ctrl+C para salir)\n")
     try:
-        watch = _field_watch(cards, publish_field, lambda: played_by_side(detector.matches()), combat) if args.campo else None
+        watch = None
+        if args.campo:
+            played = lambda: played_by_side(detector.matches())
+            field = _field_watch(cards, publish_field, played, combat)
+            hand = _hand_watch(cards, publish_hand, my_list, lambda: played()["me"])
+            watch = field if hand is None else _both(field, hand)
         follow(frames, detector, lambda line: print(line, flush=True), record, watch, deal)
     except KeyboardInterrupt:
         pass
@@ -353,6 +359,53 @@ def _field_watch(
     return observe
 
 
+def _hand_watch(
+    cards: list[Card],
+    publish: Callable[[dict], None] | None,
+    my_list: Callable[[], list[int]],
+    played: Callable[[], tuple[int, ...]],
+) -> Callable[[float, np.ndarray, ScreenState], None] | None:
+    """Shows my hand as it changes, and hands it to `publish` (the app's live board,
+    ticket 14); looks for its cards first among my list in the app (`my_list`) and the
+    cards I played. None without the cards' art."""
+    from concurrent.futures import ThreadPoolExecutor
+    from functools import lru_cache
+
+    from ranktracker.vision.art import ART_DIR, ArtLibrary
+    from ranktracker.vision.hand import HandReader, hand_tiers
+    from ranktracker.vision.hand_watch import HandWatcher
+
+    if not any(ART_DIR.glob("*.png")):
+        print("Sin arte de Cartas: no leo tu mano (descárgalo con python -m ranktracker.vision.art).")
+        return None
+    reader = HandReader(ArtLibrary())
+    names = {card.card_id: card.name for card in cards}
+    tiers = lru_cache(maxsize=16)(lambda in_list, mine: hand_tiers(in_list, mine, cards))
+    latest: list[tuple[tuple[int, ...], tuple[int, ...]]] = [((), ())]
+
+    def read(frame: np.ndarray):
+        in_list, mine = latest[0]
+        return reader.read(frame, tiers(in_list, mine))
+
+    reading = ThreadPoolExecutor(max_workers=1, thread_name_prefix="hand")
+    watcher = HandWatcher(read, publish or (lambda hand: None), lambda line: print(line, flush=True), names.get, reading.submit)
+    print("Leyendo tu mano: [mano mm:ss] cuando cambia.")
+
+    def observe(second: float, frame: np.ndarray, state: ScreenState) -> None:
+        latest[0] = (tuple(my_list()), tuple(played()))
+        watcher.observe(second, frame, state)
+
+    return observe
+
+
+def _both(*watchers: Callable[[float, np.ndarray, ScreenState], None]) -> Callable[[float, np.ndarray, ScreenState], None]:
+    def observe(second: float, frame: np.ndarray, state: ScreenState) -> None:
+        for watch in watchers:
+            watch(second, frame, state)
+
+    return observe
+
+
 def choose_deck(decks: list[dict], query: str) -> dict | None:
     """The deck named `query`, or else the only one whose name contains it (case and
     accents ignored), or None."""
@@ -370,11 +423,14 @@ def _app_recording(
         Callable[[list[MatchedCard]], None],
         Callable[[dict], None],
         Callable[[CombatEvent], None],
+        Callable[[dict], None],
+        Callable[[], list[int]],
     ]
     | None
 ):
     """How to write the detected matches into the app, how to show it the cards dealt
-    in the mulligan, and the field; or None (after saying why) when the app cannot be used."""
+    in the mulligan, the field and my hand, and the cards of the list of the match in the
+    app; or None (after saying why) when the app cannot be used."""
     http = httpx2.Client(base_url=url, timeout=5.0)
     try:
         http.get("/api/health").raise_for_status()
@@ -429,7 +485,10 @@ def _app_recording(
     def combat(event: CombatEvent) -> None:
         connected(lambda: recorder.combat(event))
 
-    return record, deal, field, combat
+    def hand(seen: dict) -> None:
+        connected(lambda: recorder.hand(seen))
+
+    return record, deal, field, combat, hand, recorder.my_list
 
 
 def _saving_on_key(

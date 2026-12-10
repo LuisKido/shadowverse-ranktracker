@@ -127,6 +127,17 @@ mulligan_cards = Table(
     Column("kept", Boolean, nullable=True),  # only for opening hand cards
 )
 
+match_hands = Table(
+    "match_hands",
+    metadata,
+    Column("id", Integer, primary_key=True),
+    Column("match_id", Integer, ForeignKey("matches.id"), nullable=False, index=True),
+    Column("turn_number", Integer, nullable=False),  # one of my turns
+    Column("count", Integer, nullable=True),  # what the game's hand counter said
+    Column("cards", JSON, nullable=False),  # [{"card_id": int | None, "cost": int | None, "doubtful": bool}], left to right
+    UniqueConstraint("match_id", "turn_number"),
+)
+
 opponent_tags = Table(
     "opponent_tags",
     metadata,
