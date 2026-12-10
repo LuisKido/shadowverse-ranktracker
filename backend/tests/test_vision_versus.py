@@ -53,6 +53,18 @@ def test_frames_of_another_resolution_are_read_at_the_reference_size(real_reader
     assert real_reader.read(cv2.resize(load(name), (1280, 720))) == REAL[name]
 
 
+
+def test_an_opponent_with_five_digit_points_is_read_whole(real_reader):
+    """The opponent's points start next to the middle (x 1073) and grow to the right: a
+    5-digit number nearly reaches the group icon. My 15911 is moved there to see it."""
+    name = "vs_2026-12-10_34m36.77s"
+    if name not in AVAILABLE:
+        pytest.skip(f"no {name} in {VS_DIR}")
+    frame = load(name)
+    frame[960:1012, 1073:1198] = frame[960:1012, 755:880].copy()
+
+    assert real_reader.read(frame).opponent.points == 15911
+
 class FakeOcr:
     """Answers each crop with the next lines given, in the reader's order: my name, my
     points, the opponent's name, the opponent's points."""
@@ -133,3 +145,33 @@ def test_frames_that_are_not_the_vs_screen_show_nothing():
     watcher.observe(1.25, BLANK, ScreenState.UNKNOWN)
 
     assert shown == []
+
+
+
+def test_each_field_takes_the_longest_reading_seen_twice():
+    """The light in the middle of the VS screen passes behind the opponent's points and
+    hides some digits now and then: as live read MrDeath's 49461 (ticket 32)."""
+    read = [49461, 946, 946, 49461, 9461, 946, 96, 49461, 946, 6, 946, 96, 960, 946, 49461]
+    names = ["Kido"] * 14 + ["Ido"]
+    shown = []
+    watcher = VersusWatcher(
+        reading(*(Versus(VersusSide(name, 16773), VersusSide("MrDeath", points)) for name, points in zip(names, read))),
+        lambda second, versus: shown.append(versus),
+    )
+
+    for index in range(len(read)):
+        watcher.observe(10.0 + index * 0.25, BLANK, ScreenState.UNKNOWN)
+
+    assert shown[-1] == Versus(VersusSide("Kido", 16773), VersusSide("MrDeath", 49461))
+
+
+def test_a_reading_seen_once_counts_while_nothing_is_seen_twice():
+    shown = []
+    watcher = VersusWatcher(
+        reading(Versus(VersusSide("Kido", 16773), VersusSide("MrDeath", 946))),
+        lambda second, versus: shown.append(versus),
+    )
+
+    watcher.observe(10.0, BLANK, ScreenState.UNKNOWN)
+
+    assert shown[-1].opponent.points == 946

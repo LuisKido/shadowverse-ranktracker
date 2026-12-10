@@ -8,6 +8,7 @@ fixed regions of the frame, normalized to 1920x1080. Me on the left, the opponen
 the right. The rank and group are icons (ticket 33)."""
 
 import re
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
@@ -26,13 +27,14 @@ REGIONS = {
     ("me", "name"): (210, 865, 600, 910),
     ("me", "points"): (750, 960, 900, 1012),
     ("opponent", "name"): (1320, 865, 1710, 910),
-    ("opponent", "points"): (1050, 960, 1180, 1012),
+    ("opponent", "points"): (1040, 960, 1196, 1012),
 }
-"""(x0, y0, x1, y1) of each text, read in this order."""
+"""(x0, y0, x1, y1) of each text, read in this order. The opponent's points start next
+to the middle (x 1073) and grow to the right: 5 digits nearly reach the group icon."""
 OCR_SCALE = 2.0
 """The texts are small: OCR reads them better enlarged."""
 SAME_SCREEN_SECONDS = 10.0
-"""VS frames closer than this are the same screen: their readings fill each other in."""
+"""VS frames closer than this are the same screen: their readings are taken together."""
 
 
 class TextReader(Protocol):
@@ -45,19 +47,11 @@ class VersusSide:
     points: int | None
     """PM. None when not read."""
 
-    def filled_by(self, other: "VersusSide") -> "VersusSide":
-        """This side, with what it missed taken from `other`, and what `other` read again
-        taking its place (the later frame is clearer: the bar fades in)."""
-        return VersusSide(other.name or self.name, other.points if other.points is not None else self.points)
-
 
 @dataclass(frozen=True)
 class Versus:
     me: VersusSide
     opponent: VersusSide
-
-    def filled_by(self, other: "Versus") -> "Versus":
-        return Versus(self.me.filled_by(other.me), self.opponent.filled_by(other.opponent))
 
 
 class VersusReader:
@@ -89,13 +83,14 @@ class VersusReader:
 
 
 class VersusWatcher:
-    """Looks for the VS screen in the frames that are not of a match, and hands each
-    reading, filled in with the earlier frames of the same screen, to `show`."""
+    """Looks for the VS screen in the frames that are not of a match, and hands what the
+    frames of the same screen read so far, taken together, to `show`."""
 
     def __init__(self, read: Callable[[np.ndarray], Versus | None], show: Callable[[float, Versus], None]) -> None:
         self._read = read
         self._show = show
-        self._last: tuple[float, Versus] | None = None
+        self._last_seen = float("-inf")
+        self._readings: list[Versus] = []  # of the screen being shown
 
     def observe(self, second: float, frame_bgr: np.ndarray, state: ScreenState) -> None:
         if state is not ScreenState.UNKNOWN:
@@ -103,10 +98,34 @@ class VersusWatcher:
         versus = self._read(frame_bgr)
         if versus is None:
             return
-        if self._last is not None and second - self._last[0] <= SAME_SCREEN_SECONDS:
-            versus = self._last[1].filled_by(versus)
-        self._last = (second, versus)
-        self._show(second, versus)
+        if second - self._last_seen > SAME_SCREEN_SECONDS:
+            self._readings = []
+        self._last_seen = second
+        self._readings.append(versus)
+        self._show(second, _together(self._readings))
+
+
+def _together(readings: list[Versus]) -> Versus:
+    """Each field as the frames agree. The bar fades in and the light in the middle passes
+    behind the opponent's points, so a frame may miss a name or some digits, but never
+    adds any: the longest reading seen at least twice wins (the longest seen once while
+    none repeats), and among equally long ones the most seen."""
+
+    def side(of: Callable[[Versus], VersusSide]) -> VersusSide:
+        return VersusSide(
+            _agreed([of(versus).name for versus in readings]),
+            _agreed([of(versus).points for versus in readings]),
+        )
+
+    return Versus(side(lambda versus: versus.me), side(lambda versus: versus.opponent))
+
+
+def _agreed(values: list) -> str | int | None:
+    counts = Counter(value for value in values if value is not None)
+    if not counts:
+        return None
+    repeated = [value for value, seen in counts.items() if seen >= 2]
+    return max(repeated or counts, key=lambda value: (len(str(value)), counts[value]))
 
 
 def _name(text: str) -> str | None:
