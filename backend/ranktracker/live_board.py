@@ -414,11 +414,11 @@ def _mine(
     playable.sort(key=lambda card: (-(card.adjusted if card.adjusted is not None else -1), card.cost, card.name))
     deck = _deck(match, in_list, seen, drawn_played, effect_draws, banished, over_copies, names, effects)
     left = {card.base_card_id: card for card in deck.cards}
+    # Only the cards I may hold: with my whole hand known, or every copy seen, it is none of them.
     playable = [
         replace(card, hand_chance=left[card.base_card_id].hand_chance, draw_chance=left[card.base_card_id].draw_chance)
-        if card.base_card_id in left
-        else replace(card, hand_chance=0.0, draw_chance=0.0)
         for card in playable
+        if card.base_card_id in left and (left[card.base_card_id].hand_chance or 0) > 0
     ]
     free = FIELD_PLACES - (len(field.me) if field is not None else 0)
     history = stats.my_turn_plays(Filters(deck_id=match.deck_list.deck_id, turn_order=match.turn_order, mode=match.mode, format=match.format))

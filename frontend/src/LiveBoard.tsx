@@ -280,8 +280,8 @@ function MinePanel({ board }: { board: LiveBoard }) {
       )}
       {payable.length > 0 && (
         <>
-          <h4 className="live-subtitle">Puedes pagar este Turno</h4>
-          <ul className="live-list live-drawn" aria-label="Puedes pagar este Turno">
+          <h4 className="live-subtitle" title="Cartas de tu Lista que pagas este Turno y que podrías tener entre las que robaste sin saber cuáles, con la probabilidad de que tengas alguna.">Quizás tienes y puedes pagar</h4>
+          <ul className="live-list live-drawn" aria-label="Quizás tienes y puedes pagar">
             {payable.map((card) => (
               <MyCard key={card.base_card_id} card={card} phase={phase} mayHold />
             ))}

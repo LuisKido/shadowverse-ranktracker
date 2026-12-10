@@ -153,7 +153,7 @@ describe("LiveBoardPanel", () => {
     render(<LiveBoardPanel board={board} />);
 
     const payable = within(screen.getByRole("region", { name: "Tu mano en tu Turno 3" })).getByRole("list", {
-      name: "Puedes pagar este Turno",
+      name: "Quizás tienes y puedes pagar",
     });
     const [bandera, cochera] = within(payable).getAllByRole("listitem");
     expect(bandera).toHaveTextContent("Bandera Real");

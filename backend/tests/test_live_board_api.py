@@ -209,6 +209,21 @@ def test_the_cards_i_may_have_drawn_are_the_rest_of_my_list_i_can_pay_this_turn(
     assert AMALIA not in {card["base_card_id"] for card in mine["playable"]}  # costs 8
 
 
+def test_a_card_i_cannot_hold_is_not_among_the_ones_i_can_pay(client, deck_list_id):
+    """The card I drew on turn 2 was the Cochera I played: my whole hand is known, so I
+    hold none of the rest."""
+    match = start(client, deck_list_id, turn_order="first")
+    mulligan(client, match, kept=[PHILDAU, ALBERT, LANCERA], returned=[ZIRCONIA], replacements=[AMALIA])
+    next_turn(client, match)
+    next_turn(client, match)  # my turn 2: one card drawn
+    my_event(client, match, COCHERA, "card_play")
+
+    mine = board(client)["mine"]
+
+    assert mine["deck"]["unknown_in_hand"] == 0
+    assert mine["playable"] == []
+
+
 def test_without_a_mulligan_only_the_cards_added_are_known(client, deck_list_id):
     match = start(client, deck_list_id, turn_order="second")
     next_turn(client, match)  # my turn 1
