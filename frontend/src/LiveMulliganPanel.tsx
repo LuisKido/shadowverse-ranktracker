@@ -15,6 +15,15 @@ const VERDICT: Record<Suggestion, string> = {
   no_difference: "Da igual",
   few_data: "Sin datos claros",
 };
+/** What to do with the card, in a word, beside its symbol. */
+const WORD: Record<Suggestion, string> = {
+  keep: "Quédatela",
+  return: "Devuélvela",
+  lean_keep: "Quédatela",
+  lean_return: "Devuélvela",
+  no_difference: "Da igual",
+  few_data: "Faltan datos",
+};
 /** What to do with the card, at a glance. */
 const SYMBOL: Record<Suggestion, string> = {
   keep: "✓",
@@ -128,6 +137,7 @@ function SideCell({ order, side }: { order: Order; side: LiveMulliganSide | null
         <span className="live-side-body">
           <SuggestionSymbol symbol="?" kind="few-data" />
           <span className="live-side-numbers">
+            <strong className="suggestion-word is-few-data">Faltan datos</strong>
             <span className="muted">nunca en tu mano</span>
             <DataMeter matches={0} />
           </span>
@@ -143,8 +153,9 @@ function SideCell({ order, side }: { order: Order; side: LiveMulliganSide | null
       <span className="live-side-body">
         <SuggestionSymbol symbol={SYMBOL[side.suggestion]} kind={kind} lean={lean} />
         <span className="live-side-numbers">
-          <span>
-            {side.in_hand.wins} de {side.in_hand.n} · {percent(side.in_hand.winrate)}
+          <strong className={`suggestion-word is-${kind}`}>{WORD[side.suggestion]}</strong>
+          <span className="muted">
+            ganaste {side.in_hand.wins} de {side.in_hand.n}
           </span>
           <DataMeter matches={side.in_hand.n} />
         </span>

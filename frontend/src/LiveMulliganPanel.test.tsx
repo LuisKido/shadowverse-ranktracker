@@ -65,7 +65,7 @@ describe("LiveMulliganPanel", () => {
     const [phildau, amalia, cochera] = within(screen.getByRole("table", { name: "Cartas repartidas" })).getAllByRole("row").slice(1);
     const first = within(phildau).getByRole("cell", { name: /^Primero/ });
     expect(within(first).getByText("✓")).toBeInTheDocument();
-    expect(first).toHaveTextContent("14 de 20 · 70 %");
+    expect(first).toHaveTextContent("Quédatelaganaste 14 de 20");
     expect(first).toHaveAccessibleName(
       "Primero: Quédatela. Con ella en la mano ganaste 14 de 20 (70 %), ajustado 64 %, por encima del 53 % de tus Partidas con esta Carta en el Mazo. Conservada 75 %, devuelta 25 %",
     );

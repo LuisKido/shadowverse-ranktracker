@@ -509,18 +509,77 @@ def plan_of(plan):
     return ([card["base_card_id"] for card in plan["cards"]], plan["play_points"])
 
 
-def test_the_pp_plan_spends_the_most_play_points_with_the_cards_i_know_i_hold(client, deck_list_id):
-    history(client, deck_list_id)  # Phildau goes with winning early
+def test_the_plan_is_what_i_usually_play_on_this_turn_with_this_deck(client, deck_list_id):
+    history(client, deck_list_id)  # on my turn 2: Phildau in 20 matches (15 won); Amalia, unpayable, in 10 (2 won)
     match = start(client, deck_list_id, turn_order="first")
     mulligan(client, match, kept=[PHILDAU, COCHERA, LANCERA], returned=[ZIRCONIA], replacements=[ALBERT])
     next_turn(client, match)
-    next_turn(client, match)  # my turn 2: 2 PP, one card of 2 at most
+    next_turn(client, match)  # my turn 2
 
-    plans = board(client)["mine"]["plans"]
+    mine = board(client)["mine"]
 
-    assert [plan_of(plan) for plan in plans] == [([PHILDAU], 2)]  # of the cards of 2, the one that goes with winning
-    assert plans[0]["chance"] == 1.0
-    assert plans[0]["cards"][0]["known"] is True
+    assert (mine["plans_source"], mine["plans_of"]) == ("turn", 30)
+    assert [(plan_of(plan), plan["times"], plan["wins"], plan["chance"]) for plan in mine["plans"]] == [
+        (([PHILDAU], 2), 20, 15, 1.0),
+        (([], 0), 10, 2, 1.0),  # Amalia does not count: I could not pay it, so I played nothing
+    ]
+    assert mine["plans"][0]["cards"][0]["known"] is True
+
+
+def test_a_usual_play_with_a_card_i_may_hold_shows_the_chance_i_hold_it(client, deck_list_id):
+    match = start(client, deck_list_id, turn_order="first")
+    drawn = cheap_card_outside(match, {PHILDAU, COCHERA, LANCERA, ALBERT})
+    client.post(f"/api/matches/{match['id']}/close", json={"result": "win", "opponent_class_id": DRAGONCRAFT, "record_status": "invalid"})
+    for result in ["win", "win", "win", "loss", "loss"]:
+        play(client, deck_list_id, result, [(2, drawn)])
+    play(client, deck_list_id, "win", [(2, PHILDAU)])
+    match = start(client, deck_list_id, turn_order="first")
+    mulligan(client, match, kept=[PHILDAU, COCHERA, LANCERA], returned=[ZIRCONIA], replacements=[ALBERT])
+    next_turn(client, match)
+    next_turn(client, match)  # my turn 2: one card drawn I do not know
+
+    mine = board(client)["mine"]
+    plans = mine["plans"]
+
+    assert [plan_of(plan)[0] for plan in plans] == [[PHILDAU], [drawn]]  # what I can play for sure first
+    maybe = plans[1]
+    assert (maybe["times"], maybe["wins"], maybe["cards"][0]["known"]) == (5, 3, False)
+    assert maybe["chance"] == pytest.approx(deck_card(mine["deck"], drawn)["hand_chance"])
+
+
+def test_a_usual_play_i_cannot_hold_is_left_out_and_then_the_plan_goes_by_cost(client, deck_list_id):
+    match = start(client, deck_list_id, turn_order="second")
+    drawn = cheap_card_outside(match, {PHILDAU, COCHERA, LANCERA, ALBERT})
+    client.post(f"/api/matches/{match['id']}/close", json={"result": "win", "opponent_class_id": DRAGONCRAFT, "record_status": "invalid"})
+    for _ in range(5):
+        play(client, deck_list_id, "win", [(1, drawn)], turn_order="second")
+    match = start(client, deck_list_id, turn_order="second")
+    mulligan(client, match, kept=[PHILDAU, COCHERA, LANCERA], returned=[ZIRCONIA], replacements=[ALBERT])
+    next_turn(client, match)  # my turn 1, going second: one card drawn...
+    my_event(client, match, drawn, "card_play")  # ...and played: no unknown card left in my hand
+
+    mine = board(client)["mine"]
+
+    assert mine["deck"]["unknown_in_hand"] == 0
+    assert mine["plans_source"] == "cost"
+    assert drawn not in {card["base_card_id"] for plan in mine["plans"] for card in plan["cards"]}
+    assert mine["plans"] and all(plan["times"] is None for plan in mine["plans"])
+
+
+def test_with_few_matches_on_this_turn_the_plan_comes_from_my_turns_of_the_phase(client, deck_list_id):
+    for result in ["win", "loss"]:
+        play(client, deck_list_id, result, [(2, COCHERA), (3, PHILDAU)])
+    for result in ["win", "win", "loss"]:
+        play(client, deck_list_id, result, [(2, COCHERA)])
+    match = start(client, deck_list_id, turn_order="first")
+    mulligan(client, match, kept=[PHILDAU, COCHERA, LANCERA], returned=[ZIRCONIA], replacements=[ALBERT])
+    for _ in range(4):
+        next_turn(client, match)  # my turn 3: only 2 matches got here
+
+    mine = board(client)["mine"]
+
+    assert mine["plans_source"] == "phase"
+    assert [(plan_of(plan)[0], plan["times"], plan["wins"]) for plan in mine["plans"]] == [([COCHERA], 5, 3), ([PHILDAU], 2, 1)]
 
 
 def test_the_pp_plan_combines_cards_to_spend_the_play_points(client, deck_list_id):

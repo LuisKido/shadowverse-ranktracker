@@ -220,6 +220,19 @@ class OpponentCardsReport:
 
 
 @dataclass(frozen=True)
+class MyTurnPlays:
+    """What I played on each of my turns of a complete match (ticket 26 of phase 2)."""
+
+    match_id: int
+    won: bool
+    turns_had: int
+    """My turns in the match: the turns I played nothing on count too."""
+    plays: dict[int, tuple[int, ...]]
+    """By my turn number, the base card ids I played on it (not tokens), sorted; a card
+    played twice is there twice. Turns with no plays are left out."""
+
+
+@dataclass(frozen=True)
 class WinrateStats:
     overall: Winrate
     by_opponent_class: list[OpponentClassWinrate]
@@ -383,6 +396,41 @@ class Stats:
             )
         report.sort(key=lambda card: (-card.played.n, card.cost, card.name))
         return CardStatsReport(cards=report)
+
+    def my_turn_plays(self, filters: Filters) -> list[MyTurnPlays]:
+        """The plays that count (_counts_as_play), by match and turn, of the complete matches."""
+        counted = _counted(select(matches.c.id, matches.c.result, matches.c.turn_order, matches.c.turn_index), filters).where(
+            matches.c.record_status == "complete"
+        )
+        with self._engine.connect() as connection:
+            match_rows = connection.execute(counted).all()
+            plays = connection.execute(
+                select(match_events.c.match_id, match_events.c.turn_number, cards.c.base_card_id)
+                .join(cards, cards.c.card_id == match_events.c.card_id)
+                .join(matches, matches.c.id == match_events.c.match_id)
+                .where(
+                    match_events.c.match_id.in_([row.id for row in match_rows]),
+                    match_events.c.player == "me",
+                    match_events.c.kind == "card_play",
+                    cards.c.is_token.is_(False),
+                    _counts_as_play(),
+                )
+            ).all()
+        by_match: dict[int, dict[int, list[int]]] = {}
+        for row in plays:
+            by_match.setdefault(row.match_id, {}).setdefault(row.turn_number, []).append(row.base_card_id)
+        result = []
+        for row in match_rows:
+            turns = by_match.get(row.id, {})
+            result.append(
+                MyTurnPlays(
+                    match_id=row.id,
+                    won=row.result == "win",
+                    turns_had=max([_turns_had(row.turn_order, row.turn_index, "me"), *turns]),
+                    plays={turn: tuple(sorted(cards_played)) for turn, cards_played in turns.items()},
+                )
+            )
+        return result
 
     def opponent_cards(self, filters: Filters, small_sample: int = DEFAULT_SMALL_SAMPLE) -> OpponentCardsReport:
         """Like the general winrate, incomplete matches count: recording the opponent is

@@ -19,7 +19,7 @@ from ranktracker.catalog import Card
 from ranktracker.live_mulligan import Leaning, leaning
 from ranktracker.matches import Match
 from ranktracker.play_points import goes_second, max_play_points
-from ranktracker.stats import DEFAULT_SMALL_SAMPLE, CardStats, Filters, Phase, Stats, VersusDeck, Winrate, phase_of
+from ranktracker.stats import DEFAULT_SMALL_SAMPLE, CardStats, Filters, MyTurnPlays, Phase, Stats, VersusDeck, Winrate, phase_of
 
 MAX_OPPONENT_PLAYS = 5
 
@@ -181,6 +181,10 @@ FIELD_PLACES = 5
 SPELL = 4
 """Card type of a spell: the only one that takes no place on the field."""
 MAX_LIKELY_PLANS = 2
+MAX_USUAL_PLANS = 3
+MIN_TURN_MATCHES = 5
+"""Fewer matches got to my turn than this: the usual plays come from my turns of the phase."""
+PlanSource = Literal["turn", "phase", "cost"]
 
 
 @dataclass(frozen=True)
@@ -207,6 +211,10 @@ class PlayPlan:
     edge: float
     """The sum, over its cards with data, of how much better than usual playing them in
     this phase went: adjusted minus my winrate with decks that carry them."""
+    times: int | None = None
+    """For a usual play (ticket 26 of phase 2): the times I played exactly these cards
+    (plans_of says out of how many); None for a plan by cost."""
+    wins: int | None = None
 
 
 @dataclass(frozen=True)
@@ -227,8 +235,15 @@ class MyOutlook:
     """The rest of my list I can pay this turn: cards I may have drawn. Best first."""
     deck: DeckState
     plans: list[PlayPlan]
-    """The plan that spends the most play points with the cards I know I hold, then up to
-    MAX_LIKELY_PLANS that spend more with one card I may hold."""
+    """What I usually play on this turn with this deck (plans_source "turn", or "phase"
+    with fewer than MIN_TURN_MATCHES matches on it), the ones I can play for sure first;
+    without any I can play, by cost ("cost"): the plan that spends the most play points
+    with the cards I know I hold, then up to MAX_LIKELY_PLANS that spend more with one
+    card I may hold."""
+    plans_source: PlanSource
+    plans_of: int
+    """What the usual plays' times are out of: matches that got to the turn, or my turns
+    of the phase I played something on. 0 for plans by cost."""
 
 
 @dataclass(frozen=True)
@@ -406,7 +421,13 @@ def _mine(
         for card in playable
     ]
     free = FIELD_PLACES - (len(field.me) if field is not None else 0)
-    plans = _plans(known_hand, playable, pp, free, types)
+    history = stats.my_turn_plays(Filters(deck_id=match.deck_list.deck_id, turn_order=match.turn_order, mode=match.mode, format=match.format))
+    plans, source, plans_of = _usual_plans(
+        history, turn, Counter({card.base_card_id: card.copies for card in known_hand}), left, names, types, pp, free,
+        lambda base: _edge(entry(base, 1)),
+    )
+    if not plans:
+        plans, source, plans_of = _plans(known_hand, playable, pp, free, types), "cost", 0
     return MyOutlook(
         turn_number=turn,
         phase=phase_of(turn),
@@ -417,6 +438,8 @@ def _mine(
         playable=playable,
         deck=deck,
         plans=plans,
+        plans_source=source,
+        plans_of=plans_of,
     )
 
 
@@ -493,6 +516,57 @@ def _edge(card: MyCardOnTurn) -> float:
     if card.adjusted is None or card.deck is None or card.deck.winrate is None:
         return 0.0
     return card.adjusted - card.deck.winrate
+
+
+def _usual_plans(
+    history: list[MyTurnPlays],
+    turn: int,
+    hand: Counter[int],
+    left: dict[int, DeckCard],
+    names: dict[int, tuple[str, int]],
+    types: dict[int, int],
+    pp: int,
+    free: int,
+    edge_of: Callable[[int], float],
+) -> tuple[list[PlayPlan], PlanSource, int]:
+    """The cards I played together on this turn of my past matches with this deck, as
+    plans: a card I do not know I hold counts with the chance I hold it (the copies taken
+    as independent, an approximation), and a plan I cannot hold, play or place is left out."""
+    reached = [record for record in history if record.turns_had >= turn]
+    if len(reached) >= MIN_TURN_MATCHES:
+        source: PlanSource = "turn"
+        occurrences = [(record.plays.get(turn, ()), record.won) for record in reached]
+    else:  # my turns of the phase I played something on: turns with no play would swamp them
+        source = "phase"
+        phase = phase_of(turn)
+        occurrences = [(cards, record.won) for record in history for number, cards in record.plays.items() if phase_of(number) == phase]
+    tally: dict[tuple[int, ...], list[int]] = {}
+    for cards, won in occurrences:
+        counts = tally.setdefault(cards, [0, 0])
+        counts[0] += 1
+        counts[1] += won
+    plans = []
+    for cards, (times, wins) in tally.items():
+        if any(base not in names for base in cards):
+            continue
+        cost = sum(names[base][1] for base in cards)
+        if cost > pp or sum(0 if types.get(base) == SPELL else 1 for base in cards) > free:
+            continue
+        chance = 1.0
+        plan_cards = []
+        for base, count in sorted(Counter(cards).items(), key=lambda item: (names[item[0]][1], names[item[0]][0])):
+            for copy in range(count):
+                known = copy < hand[base]
+                hand_chance = None if known else (left[base].hand_chance or 0.0) if base in left else 0.0
+                chance *= 1.0 if hand_chance is None else hand_chance
+                plan_cards.append(PlanCard(base, names[base][0], names[base][1], known, hand_chance))
+        if chance <= 0:
+            continue
+        plans.append(
+            PlayPlan(cards=plan_cards, play_points=cost, chance=chance, edge=sum(edge_of(base) for base in cards), times=times, wins=wins)
+        )
+    plans.sort(key=lambda plan: (plan.chance < 1, -(plan.times or 0), -(plan.wins or 0)))
+    return plans[:MAX_USUAL_PLANS], source, len(occurrences)
 
 
 def _plans(hand: list[MyCardOnTurn], playable: list[MyCardOnTurn], pp: int, free: int, types: dict[int, int]) -> list[PlayPlan]:

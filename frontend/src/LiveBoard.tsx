@@ -189,6 +189,15 @@ const PLAY_VERDICT: Record<MyCardOnTurn["suggestion"], string> = {
   no_difference: "Da igual",
   few_data: "Sin datos claros",
 };
+/** What to do with a card of mine this turn, in a word, beside its symbol. */
+const PLAY_WORD: Record<MyCardOnTurn["suggestion"], string> = {
+  play: "Juégala",
+  hold: "Guárdala",
+  lean_play: "Juégala",
+  lean_hold: "Guárdala",
+  no_difference: "Da igual",
+  few_data: "Faltan datos",
+};
 /** What to do with a card of mine this turn, at a glance. */
 const PLAY_SYMBOL: Record<MyCardOnTurn["suggestion"], string> = {
   play: "✓",
@@ -237,10 +246,16 @@ function MinePanel({ board }: { board: LiveBoard }) {
       </h3>
       {mine.plans.length > 0 && (
         <>
-          <h4 className="live-subtitle">Plan de PP</h4>
+          <h4 className="live-subtitle">
+            {mine.plans_source === "turn"
+              ? `Lo que sueles jugar en tu Turno ${turn}`
+              : mine.plans_source === "phase"
+                ? `Lo que sueles jugar en ${phase}`
+                : "Plan de PP por coste"}
+          </h4>
           <ul className="live-plans" aria-label="Plan de PP">
             {mine.plans.map((plan, index) => (
-              <Plan key={index} plan={plan} playPoints={mine.play_points} phase={phase} />
+              <Plan key={index} plan={plan} playPoints={mine.play_points} phase={phase} of={mine.plans_of} source={mine.plans_source} turn={turn} />
             ))}
           </ul>
         </>
@@ -292,7 +307,7 @@ function HandChance({ value }: { value: number | null | undefined }) {
   return (
     <span className="live-chance">
       <strong>{chance(value)}</strong>
-      <span className="muted">en mano</span>
+      <span className="muted">de tenerla</span>
     </span>
   );
 }
@@ -322,11 +337,12 @@ function MyCard({ card, phase, mayHold = false }: { card: MyCardOnTurn; phase: s
       <span className="live-side-body">
         <SuggestionSymbol symbol={PLAY_SYMBOL[card.suggestion]} kind={kind} lean={card.suggestion.startsWith("lean_")} />
         <span className="live-side-numbers">
+          <strong className={`suggestion-word is-${kind}`}>{PLAY_WORD[card.suggestion]}</strong>
           {onTurn === null || onTurn.winrate === null ? (
             <span className="muted">nunca en {phase}</span>
           ) : (
-            <span>
-              {onTurn.wins} de {onTurn.n} · {percent(onTurn.winrate)}
+            <span className="muted">
+              ganaste {onTurn.wins} de {onTurn.n}
             </span>
           )}
           <DataMeter matches={onTurn?.n ?? 0} />
@@ -336,16 +352,26 @@ function MyCard({ card, phase, mayHold = false }: { card: MyCardOnTurn; phase: s
   );
 }
 
-/** Cards to play together this turn; a card I may not hold is dashed, with its chance. */
-function Plan({ plan, playPoints, phase }: { plan: PlayPlan; playPoints: number; phase: string }) {
+type PlanProps = { plan: PlayPlan; playPoints: number; phase: string; of: number; source: LiveBoard["mine"]["plans_source"]; turn: number };
+
+/**
+ * Cards to play together this turn: what I usually play (how often, and how many of those
+ * matches I won), or by cost without history. A card I may not hold is dashed, with the
+ * chance I hold it.
+ */
+function Plan({ plan, playPoints, phase, of, source, turn }: PlanProps) {
+  const usual = plan.times !== null;
+  const where = source === "turn" ? `de las Partidas que llegaron a tu Turno ${turn}` : `de tus Turnos en ${phase} en que jugaste algo`;
   const edge = Math.round(plan.edge * 100);
-  const title =
-    `Usa ${plan.play_points} de ${playPoints} PP. ` +
-    (edge === 0 ? `Sin ventaja conocida en ${phase}` : `Ventaja en ${phase}: ${edge > 0 ? "+" : ""}${edge} puntos sobre lo normal`) +
-    ". Solo cuenta el coste base y los lugares libres de tu campo.";
+  const title = usual
+    ? `La jugaste en ${plan.times} ${where} y ganaste ${plan.wins}. Usa ${plan.play_points} de ${playPoints} PP.`
+    : `Usa ${plan.play_points} de ${playPoints} PP. ` +
+      (edge === 0 ? `Sin ventaja conocida en ${phase}` : `Ventaja en ${phase}: ${edge > 0 ? "+" : ""}${edge} puntos sobre lo normal`) +
+      ". Solo cuenta el coste base y los lugares libres de tu campo.";
   return (
     <li className={`live-plan${plan.chance < 1 ? " is-maybe" : ""}`} title={title}>
       <span className="live-plan-cards">
+        {plan.cards.length === 0 && <span className="plan-card is-nothing">Sin jugar Cartas</span>}
         {plan.cards.map((card, index) => (
           <span key={index} className={`plan-card${card.known ? "" : " is-maybe"}`}>
             <span className="card-cost">{card.cost}</span>
@@ -355,9 +381,18 @@ function Plan({ plan, playPoints, phase }: { plan: PlayPlan; playPoints: number;
         ))}
       </span>
       <span className="live-plan-numbers">
-        <strong>
-          {plan.play_points} de {playPoints} PP
-        </strong>
+        {usual ? (
+          <>
+            <strong>
+              {plan.times} de {of} {source === "turn" ? "Partidas" : "Turnos"}
+            </strong>
+            <span className="muted">ganaste {plan.wins}</span>
+          </>
+        ) : (
+          <strong>
+            {plan.play_points} de {playPoints} PP
+          </strong>
+        )}
         {plan.chance < 1 && <span className="muted">si la tienes · {percent(plan.chance)}</span>}
       </span>
     </li>

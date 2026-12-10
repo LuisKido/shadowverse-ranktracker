@@ -333,6 +333,11 @@ export type LiveBoard = {
     /** The plan that spends the most play points with the cards I know I hold, then up to two that
      * spend more with one card I may hold (ticket 25 of phase 2). */
     plans: PlayPlan[];
+    /** "turn": what I usually play on this turn with this deck; "phase": on my turns of the phase
+     * (few matches got to this turn); "cost": no usual play fits, so by cost (ticket 26 of phase 2). */
+    plans_source: "turn" | "phase" | "cost";
+    /** What a usual play's times are out of; 0 for plans by cost. */
+    plans_of: number;
   };
 };
 
@@ -348,6 +353,9 @@ export type PlayPlan = {
   chance: number;
   /** How much better than usual playing its cards in this phase went, summed. */
   edge: number;
+  /** For a usual play: the times I played exactly these cards, and the wins; null by cost. */
+  times: number | null;
+  wins: number | null;
 };
 
 /** A card's mulligan statistics going first or second, and what they suggest. */

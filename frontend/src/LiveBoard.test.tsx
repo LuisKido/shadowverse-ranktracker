@@ -79,7 +79,7 @@ const board: LiveBoard = {
       ],
     },
     plans: [
-      { cards: [{ base_card_id: 10103110, name: "Phildau, Guardia Leonino", cost: 2, known: true, hand_chance: null }], play_points: 2, chance: 1, edge: 0.14 },
+      { cards: [{ base_card_id: 10103110, name: "Phildau, Guardia Leonino", cost: 2, known: true, hand_chance: null }], play_points: 2, chance: 1, edge: 0.14, times: 9, wins: 6 },
       {
         cards: [
           { base_card_id: 10022110, name: "Cochera Real", cost: 1, known: false, hand_chance: 2 / 34 },
@@ -88,8 +88,12 @@ const board: LiveBoard = {
         play_points: 3,
         chance: 2 / 34,
         edge: 0.04,
+        times: 3,
+        wins: 2,
       },
     ],
+    plans_source: "turn",
+    plans_of: 16,
   },
 };
 
@@ -136,7 +140,7 @@ describe("LiveBoardPanel", () => {
     const [phildau, albert] = within(within(mine).getByRole("list", { name: "Sabes que tienes" })).getAllByRole("listitem");
     expect(phildau).toHaveTextContent("Phildau, Guardia Leonino ×2");
     expect(within(phildau).getByText("✓")).toBeInTheDocument();
-    expect(phildau).toHaveTextContent("15 de 20 · 75 %");
+    expect(phildau).toHaveTextContent("Juégalaganaste 15 de 20");
     expect(phildau).toHaveAttribute("title", "Juégala. Jugada en T1–3 ganaste 15 de 20 (75 %) · Normalmente 55 %. Diferencia notable");
     expect(within(phildau).getByRole("meter")).toHaveAccessibleName("20 de 20 Partidas para estar seguro");
     expect(phildau).toHaveClass("is-play");
@@ -153,9 +157,9 @@ describe("LiveBoardPanel", () => {
     });
     const [bandera, cochera] = within(payable).getAllByRole("listitem");
     expect(bandera).toHaveTextContent("Bandera Real");
-    expect(bandera).toHaveTextContent("9 %en mano");
+    expect(bandera).toHaveTextContent("9 %de tenerla");
     expect(cochera).toHaveTextContent("Cochera Real");
-    expect(cochera).toHaveTextContent("6 %en mano");
+    expect(cochera).toHaveTextContent("6 %de tenerla");
     expect(within(cochera).getByText("‖")).toHaveClass("is-lean");
     expect(cochera).toHaveAttribute("title", expect.stringContaining("Mejor guárdala"));
     expect(cochera).toHaveAttribute("title", expect.stringContaining("Próximo robo 6 %"));
@@ -169,21 +173,39 @@ describe("LiveBoardPanel", () => {
     expect(dearer.tagName).toBe("DETAILS");
     expect(dearer).not.toHaveAttribute("open");
     expect(within(dearer).getAllByRole("listitem", { hidden: true }).map((item) => item.textContent)).toEqual([
-      "5Albert, Sable de Levin ×39 %en mano",
-      "8Amalia, Paladina Aceroluz ×26 %en mano",
+      "5Albert, Sable de Levin ×39 %de tenerla",
+      "8Amalia, Paladina Aceroluz ×26 %de tenerla",
     ]);
   });
 
-  it("plans what to play with my play points, with the chance I hold a card I may not have", () => {
+  it("plans what I usually play on this turn, how often and how it went, with the chance I hold a card I may not have", () => {
     render(<LiveBoardPanel board={board} />);
 
-    const plans = within(within(screen.getByRole("region", { name: "Tu mano en tu Turno 3" })).getByRole("list", { name: "Plan de PP" })).getAllByRole("listitem");
+    const mine = screen.getByRole("region", { name: "Tu mano en tu Turno 3" });
+    expect(within(mine).getByRole("heading", { name: "Lo que sueles jugar en tu Turno 3" })).toBeInTheDocument();
+    const plans = within(within(mine).getByRole("list", { name: "Plan de PP" })).getAllByRole("listitem");
     expect(plans.map((plan) => plan.textContent)).toEqual([
-      "2Phildau, Guardia Leonino2 de 3 PP",
-      "1Cochera Real2Phildau, Guardia Leonino3 de 3 PPsi la tienes · 6 %",
+      "2Phildau, Guardia Leonino9 de 16 Partidasganaste 6",
+      "1Cochera Real2Phildau, Guardia Leonino3 de 16 Partidasganaste 2si la tienes · 6 %",
     ]);
     expect(within(plans[1]).getByText("Cochera Real").closest(".plan-card")).toHaveClass("is-maybe");
-    expect(plans[0]).toHaveAttribute("title", expect.stringContaining("+14 puntos"));
+    expect(plans[0]).toHaveAttribute("title", expect.stringContaining("La jugaste en 9 de las Partidas que llegaron a tu Turno 3 y ganaste 6"));
+  });
+
+  it("says when I usually played no card, and plans by cost without history", () => {
+    const nothing = { ...board.mine.plans[0], cards: [], play_points: 0, times: 4, wins: 1 };
+    render(<LiveBoardPanel board={{ ...board, mine: { ...board.mine, plans: [nothing] } }} />);
+    expect(within(screen.getByRole("list", { name: "Plan de PP" })).getByRole("listitem")).toHaveTextContent("Sin jugar Cartas4 de 16 Partidasganaste 1");
+  });
+
+  it("plans by cost when no usual play fits", () => {
+    const byCost = { ...board.mine.plans[0], times: null, wins: null };
+    render(<LiveBoardPanel board={{ ...board, mine: { ...board.mine, plans: [byCost], plans_source: "cost", plans_of: 0 } }} />);
+
+    expect(screen.getByRole("heading", { name: "Plan de PP por coste" })).toBeInTheDocument();
+    const plan = within(screen.getByRole("list", { name: "Plan de PP" })).getByRole("listitem");
+    expect(plan).toHaveTextContent("2 de 3 PP");
+    expect(plan).toHaveAttribute("title", expect.stringContaining("+14 puntos"));
   });
 
   it("counts the extra play point when I go second", () => {
@@ -250,7 +272,7 @@ describe("LiveBoardPanel", () => {
       ...board,
       field: null,
       opponent: { opponent_class_id: null, tag: null, turn_number: 1, phase: "early", play_points: 1, matches: group(0, 0), reached: 0, plays: [] },
-      mine: { turn_number: 1, phase: "early", play_points: 1, extra_play_point: false, mulligan_known: true, hand: [], playable: [], deck: { total: 40, draws: 0, effect_draws: 0, in_deck: 36, unknown_in_hand: 0, over_copies: [], without_effects: [], cards: [] } , plans: [] },
+      mine: { turn_number: 1, phase: "early", play_points: 1, extra_play_point: false, mulligan_known: true, hand: [], playable: [], deck: { total: 40, draws: 0, effect_draws: 0, in_deck: 36, unknown_in_hand: 0, over_copies: [], without_effects: [], cards: [] } , plans: [], plans_source: "cost", plans_of: 0 },
     };
     render(<LiveBoardPanel board={early} />);
 
