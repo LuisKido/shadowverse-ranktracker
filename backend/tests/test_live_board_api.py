@@ -700,3 +700,38 @@ def test_a_card_played_in_fewer_than_three_matches_has_no_score_and_no_leaning(c
     phildau = my_card(board(client)["mine"], PHILDAU)
 
     assert (phildau["played_then"]["n"], phildau["suggestion"], phildau["score"]) == (1, "few_data", None)
+
+
+def against(client, deck_list_id, name, result, record_status="complete"):
+    """A finished match against the player `name`, as live records it after the VS screen."""
+    body = {"deck_list_id": deck_list_id, "turn_order": "first", "detected": True, "opponent_name": name}
+    match = client.post("/api/matches", json=body).json()
+    close = {"result": result, "opponent_class_id": DRAGONCRAFT, "record_status": record_status}
+    assert client.post(f"/api/matches/{match['id']}/close", json=close).status_code == 200
+
+
+def test_the_board_shows_the_opponent_from_the_vs_screen_and_how_i_did_against_them(client, deck_list_id):
+    """Ticket 32: the same name, ignoring case, is the same opponent; matches with errors
+    (invalid) do not count, nor matches against someone else."""
+    against(client, deck_list_id, "Kennn", "win")
+    against(client, deck_list_id, "KENNN ", "win")
+    against(client, deck_list_id, "kennn", "loss")
+    against(client, deck_list_id, "Kennn", "loss", record_status="invalid")
+    against(client, deck_list_id, "Kido", "loss")
+    body = {"deck_list_id": deck_list_id, "turn_order": "first", "detected": True, "opponent_name": "Kennn", "opponent_points": 8279, "my_points": 15911}
+    client.post("/api/matches", json=body)
+
+    assert board(client)["rival"] == {"name": "Kennn", "points": 8279, "my_points": 15911, "wins": 2, "losses": 1}
+
+
+def test_a_first_meeting_has_no_history(client, deck_list_id):
+    body = {"deck_list_id": deck_list_id, "turn_order": "first", "detected": True, "opponent_name": "Kennn"}
+    client.post("/api/matches", json=body)
+
+    assert board(client)["rival"] == {"name": "Kennn", "points": None, "my_points": None, "wins": 0, "losses": 0}
+
+
+def test_without_the_vs_screen_there_is_no_rival_on_the_board(client, deck_list_id):
+    start(client, deck_list_id)
+
+    assert board(client)["rival"] is None

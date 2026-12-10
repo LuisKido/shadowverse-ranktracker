@@ -1647,6 +1647,17 @@ textarea:focus-visible {
   margin-bottom: 1rem;
 }
 
+.live-rival {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 1rem;
+}
+
+.live-rival-name {
+  font-size: 1.15rem;
+}
+
 .live-board-columns {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));

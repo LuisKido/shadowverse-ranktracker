@@ -296,8 +296,20 @@ export type DeckCard = {
 };
 
 /** The coach's board of the match in progress (ticket 12 of phase 2). */
+/** The opponent as the VS screen showed them, and how I did against them before (ticket 32 of phase 2). */
+export type LiveRival = {
+  name: string;
+  /** Their PM; null when not read. */
+  points: number | null;
+  my_points: number | null;
+  wins: number;
+  losses: number;
+};
+
 export type LiveBoard = {
   match_id: number;
+  /** null when live did not see the VS screen. */
+  rival: LiveRival | null;
   field: {
     opponent_leader: number | null;
     my_leader: number | null;

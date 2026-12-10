@@ -33,6 +33,7 @@ from ranktracker.matches import (
     Turn,
     TurnNotReached,
     TurnOrder,
+    VersusPlayers,
 )
 from ranktracker.live_board import BoardField, BoardFollower, LiveBoard, LiveField, LiveHand, ReadHand, ReadHandCard, build_board
 from ranktracker.live_mulligan import LiveCard, LiveMulligan, LiveMulliganView, SideAdvice
@@ -58,6 +59,10 @@ class NewMatchBody(BaseModel):
     mode: str = "ranked"
     format: str = "rotation"
     detected: bool = False
+    # Both players as the VS screen showed them (ticket 32); live sends them when it saw it.
+    opponent_name: str | None = None
+    opponent_points: int | None = None
+    my_points: int | None = None
 
 
 class TurnBody(BaseModel):
@@ -329,7 +334,8 @@ def create_app(
 
     @app.post("/api/matches", status_code=201)
     def start_match(body: NewMatchBody):
-        match = matches.start(body.deck_list_id, body.turn_order, body.mode, body.format, body.detected)
+        players = VersusPlayers(body.opponent_name, body.opponent_points, body.my_points)
+        match = matches.start(body.deck_list_id, body.turn_order, body.mode, body.format, body.detected, players)
         live_mulligan.clear()
         # The field is not cleared here: live may send the first turn's field just before
         # it creates the match. Closing a match clears it.
@@ -482,7 +488,8 @@ def create_app(
             for card_id in effect.generates
         }
         known |= catalog.cards_by_id(generated - known.keys())
-        return build_board(match, live_field.current(), stats, known, small_sample, card_effects, hand)
+        record = (0, 0) if match.opponent_name is None else matches.record_against(match.opponent_name, match.id)
+        return build_board(match, live_field.current(), stats, known, small_sample, card_effects, hand, record)
 
     @app.put("/api/live/mulligan")
     def report_live_mulligan(body: LiveMulliganBody):

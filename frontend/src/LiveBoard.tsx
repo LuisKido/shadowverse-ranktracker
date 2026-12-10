@@ -1,4 +1,4 @@
-import type { DeckCard, LiveBoard, LiveBoardFollower, MyCardOnTurn, Phase, PlayPlan, VersusDeck } from "./api";
+import type { DeckCard, LiveBoard, LiveBoardFollower, LiveRival, MyCardOnTurn, Phase, PlayPlan, VersusDeck } from "./api";
 import { className } from "./classes";
 import { CardArt } from "./CardArt";
 import { percent } from "./labels";
@@ -28,12 +28,32 @@ const PHASE: Record<Phase, { name: string; turns: string }> = {
 export function LiveBoardPanel({ board }: { board: LiveBoard }) {
   return (
     <div className="live-board">
+      {board.rival && <RivalLine rival={board.rival} />}
       <FieldPanel board={board} />
       <div className="live-board-columns">
         <OpponentPanel board={board} />
         <MinePanel board={board} />
       </div>
     </div>
+  );
+}
+
+function RivalLine({ rival }: { rival: LiveRival }) {
+  const played = rival.wins + rival.losses;
+  return (
+    <section className="live-rival" aria-labelledby="live-rival-title">
+      <h3 id="live-rival-title" className="visually-hidden">
+        Rival de esta Partida
+      </h3>
+      <strong className="live-rival-name">{rival.name}</strong>
+      {rival.points !== null && <span>{rival.points} PM</span>}
+      <span className="live-rival-record">
+        {played === 0
+          ? `Primera vez contra ${rival.name}`
+          : `Ya jugaste ${played} ${played === 1 ? "vez" : "veces"} contra ${rival.name}: ${rival.wins}–${rival.losses}`}
+      </span>
+      {rival.my_points !== null && <span className="muted">Tú: {rival.my_points} PM</span>}
+    </section>
   );
 }
 

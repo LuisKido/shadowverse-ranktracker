@@ -171,6 +171,10 @@ class Match:
     opponent_tags: list[str]
     detected: bool  # recorded by the screen detector (Phase 2), not by hand
     hands: list[TurnHand] = field(default_factory=list)  # my hand at the start of my turns, as live read it
+    # Both players as the VS screen showed them (ticket 32); None when it was not seen.
+    opponent_name: str | None = None
+    opponent_points: int | None = None
+    my_points: int | None = None
 
 
 @dataclass(frozen=True)
@@ -192,6 +196,21 @@ class MatchSummary:
     closed_at: datetime | None
     turns: int  # turns played so far, both players
     events: int
+
+
+@dataclass(frozen=True)
+class VersusPlayers:
+    """Both players as the VS screen showed them (ticket 32 of phase 2)."""
+
+    opponent_name: str | None = None
+    opponent_points: int | None = None
+    my_points: int | None = None
+
+
+def opponent_key(name: str) -> str:
+    """An opponent is known by their player name, compared ignoring case and the spaces
+    around it: two players with the same name are taken as one (ticket 32)."""
+    return name.strip().casefold()
 
 
 @dataclass(frozen=True)
@@ -224,8 +243,17 @@ class Matches:
         self._card_effects = card_effects or {}
 
     def start(
-        self, deck_list_id: int, turn_order: TurnOrder, mode: str, format: str, detected: bool = False
+        self,
+        deck_list_id: int,
+        turn_order: TurnOrder,
+        mode: str,
+        format: str,
+        detected: bool = False,
+        players: VersusPlayers | None = None,
     ) -> Match:
+        """players: as the VS screen showed them, when live saw it."""
+        players = players or VersusPlayers()
+        opponent_name = (players.opponent_name or "").strip() or None
         if self._decks.deck_list(deck_list_id) is None:
             raise NotFound(f"deck list {deck_list_id}")
         with self._engine.begin() as connection:
@@ -242,6 +270,10 @@ class Matches:
                     note="",
                     started_at=datetime.now(UTC),
                     detected=detected,
+                    opponent_name=opponent_name,
+                    opponent_name_key=None if opponent_name is None else opponent_key(opponent_name),
+                    opponent_points=players.opponent_points,
+                    my_points=players.my_points,
                 )
             ).inserted_primary_key[0]
         return self.get(match_id)
@@ -447,6 +479,23 @@ class Matches:
             )
         return self.get(match_id)
 
+    def record_against(self, opponent_name: str, before_match_id: int) -> tuple[int, int]:
+        """(wins, losses) in my closed matches against the player `opponent_name` before
+        `before_match_id` (ticket 32); matches with errors (invalid) do not count."""
+        query = (
+            select(matches.c.result, func.count())
+            .where(
+                matches.c.opponent_name_key == opponent_key(opponent_name),
+                matches.c.id != before_match_id,
+                matches.c.result.is_not(None),
+                matches.c.record_status.is_distinct_from("invalid"),
+            )
+            .group_by(matches.c.result)
+        )
+        with self._engine.connect() as connection:
+            counts = dict(connection.execute(query).all())
+        return counts.get("win", 0), counts.get("loss", 0)
+
     def history(self) -> list[MatchSummary]:
         """Every match, newest first."""
         events = (
@@ -558,6 +607,9 @@ class Matches:
             opponent_tags=list(tags),
             detected=row.detected,
             hands=hands,
+            opponent_name=row.opponent_name,
+            opponent_points=row.opponent_points,
+            my_points=row.my_points,
         )
 
     def keep_hand(self, cards: list[tuple[int | None, int | None, bool]], count: int | None) -> None:

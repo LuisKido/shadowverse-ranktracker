@@ -50,3 +50,26 @@ def test_a_manual_match_needs_a_result_to_close(client, deck_list_id):
 
     assert response.status_code == 422
     assert response.json()["code"] == "result_required"
+
+
+def test_the_detector_starts_a_match_with_both_players_from_the_vs_screen(client, deck_list_id):
+    """Ticket 32: the opponent's name and points, and mine, as the VS screen showed them."""
+    body = {"deck_list_id": deck_list_id, "turn_order": "first", "detected": True, "opponent_name": "  Kennn ", "opponent_points": 8279, "my_points": 15911}
+
+    match = client.post("/api/matches", json=body).json()
+
+    assert (match["opponent_name"], match["opponent_points"], match["my_points"]) == ("Kennn", 8279, 15911)
+    current = client.get("/api/matches/current").json()
+    assert (current["opponent_name"], current["opponent_points"], current["my_points"]) == ("Kennn", 8279, 15911)
+
+
+def test_without_the_vs_screen_the_players_are_unknown(client, deck_list_id):
+    match = start_match(client, deck_list_id)
+
+    assert (match["opponent_name"], match["opponent_points"], match["my_points"]) == (None, None, None)
+
+
+def test_a_blank_opponent_name_is_unknown(client, deck_list_id):
+    body = {"deck_list_id": deck_list_id, "turn_order": "first", "detected": True, "opponent_name": "   "}
+
+    assert client.post("/api/matches", json=body).json()["opponent_name"] is None

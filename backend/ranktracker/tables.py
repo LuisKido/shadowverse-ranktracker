@@ -98,6 +98,11 @@ matches = Table(
     Column("started_at", UtcDateTime, nullable=False),
     Column("closed_at", UtcDateTime, nullable=True),
     Column("detected", Boolean, nullable=False, server_default=false()),  # recorded by the screen detector
+    # Both players as the VS screen showed them (ticket 32); null when it was not seen.
+    Column("opponent_name", String, nullable=True),
+    Column("opponent_name_key", String, nullable=True, index=True),  # the name compared ignoring case
+    Column("opponent_points", Integer, nullable=True),  # PM
+    Column("my_points", Integer, nullable=True),
 )
 
 match_events = Table(

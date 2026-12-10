@@ -310,11 +310,26 @@ class MyOutlook:
 
 
 @dataclass(frozen=True)
+class Rival:
+    """The opponent as the VS screen showed them, and how I did against them before
+    (ticket 32 of phase 2)."""
+
+    name: str
+    points: int | None
+    """Their PM."""
+    my_points: int | None
+    wins: int
+    losses: int
+
+
+@dataclass(frozen=True)
 class LiveBoard:
     match_id: int
     field: BoardField | None
     opponent: OpponentOutlook
     mine: MyOutlook
+    rival: Rival | None = None
+    """None when live did not see the VS screen."""
 
 
 def build_board(
@@ -325,16 +340,22 @@ def build_board(
     small_sample: int = DEFAULT_SMALL_SAMPLE,
     effects: dict[int, CardEffects] | None = None,
     hand: ReadHand | None = None,
+    record_against: tuple[int, int] = (0, 0),
 ) -> LiveBoard:
     """known: the catalog cards of the match's events, mulligan and read hand, and of the
     cards their effects generate, by card id. effects: card_effects.json, by base card id.
-    hand: my hand as live read it, if it did."""
+    hand: my hand as live read it, if it did. record_against: (wins, losses) in my earlier
+    matches against the opponent named on the VS screen."""
+    rival = None
+    if match.opponent_name is not None:
+        rival = Rival(match.opponent_name, match.opponent_points, match.my_points, *record_against)
     base_of = {card_id: card.base_card_id for card_id, card in known.items()}
     return LiveBoard(
         match_id=match.id,
         field=field,
         opponent=_opponent(match, stats, base_of, small_sample),
         mine=_mine(match, field, stats, known, small_sample, effects or {}, hand),
+        rival=rival,
     )
 
 

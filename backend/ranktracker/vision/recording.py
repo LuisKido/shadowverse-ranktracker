@@ -12,8 +12,12 @@ from ranktracker.vision.field_watch import CombatEvent
 from ranktracker.vision.plays import DetectedPlay
 from ranktracker.vision.report import PLAYER_LABEL
 from ranktracker.vision.timeline import DetectedMatch, DetectedTurn
+from ranktracker.vision.versus import Versus
 
 NEUTRAL_CLASS_ID = 0
+VERSUS_MAX_SECONDS_BEFORE = 60.0
+"""The VS screen shows ~2 s before the mulligan: one seen longer before a match was of
+another (live missed this match's)."""
 
 
 class Response(Protocol):
@@ -56,6 +60,7 @@ class AppRecorder:
         self._done: set[float] = set()  # detected matches closed or given up
         self._mulligan_done = False  # the mulligan of the match being written was handled
         self._dealt: tuple[int, ...] | None = None  # the cards dealt last shown in the app
+        self._versus: tuple[float, Versus] | None = None  # the last VS screen seen, and when
 
     def field(self, field: dict) -> None:
         """Show the app the field as live reads it, for the live board. Sent every time:
@@ -70,6 +75,11 @@ class AppRecorder:
         response = self._http.put("/api/live/hand", json=hand)
         if response.status_code != 200:
             self._report(("hand",), f"No pude mostrar tu mano en la app: {_message(response)}")
+
+    def versus(self, second: float, versus: Versus) -> None:
+        """The VS screen live read (ticket 32): the players of the match about to start,
+        sent when the match is created in the app."""
+        self._versus = (second, versus)
 
     def my_list(self) -> list[int]:
         """The cards of the list of the match in the app, where my hand is looked for
@@ -149,16 +159,25 @@ class AppRecorder:
                 "No sé con qué Mazo juegas: elígelo en la app (Nueva Partida) y empieza otra Partida.",
             )
             return False
-        response = self._http.post(
-            "/api/matches",
-            json={"deck_list_id": deck_list_id, "turn_order": detected.turn_order, "detected": True},
-        )
+        body = {"deck_list_id": deck_list_id, "turn_order": detected.turn_order, "detected": True}
+        versus = self._versus_before(detected.start)
+        if versus is not None:
+            body |= {"opponent_name": versus.opponent.name, "opponent_points": versus.opponent.points, "my_points": versus.me.points}
+        response = self._http.post("/api/matches", json=body)
         if response.status_code != 201:
             self._report(("open", detected.start), f"No pude crear la Partida en la app: {_message(response)}")
             return False
         self._match = response.json()
-        self._log(f"Partida registrada en la app (#{self._match['id']}) con {self._match['deck_list']['deck_name']}.")
+        rival = self._match.get("opponent_name")
+        against = f" contra {rival}" if rival else ""
+        self._log(f"Partida registrada en la app (#{self._match['id']}) con {self._match['deck_list']['deck_name']}{against}.")
         return True
+
+    def _versus_before(self, start: float) -> Versus | None:
+        if self._versus is None:
+            return None
+        second, versus = self._versus
+        return versus if 0.0 <= start - second <= VERSUS_MAX_SECONDS_BEFORE else None
 
     def _send_mulligan(self, detected: DetectedMatch) -> None:
         """Until it gets in, and only if the player did not register it by hand first.

@@ -12,6 +12,7 @@ Recortes en escala de grises de fotogramas 1920×1080 de `samples/grabaciones/` 
 | `mulligan_accept.png` ("Aceptar") | `2026-10-22 16-52-10.mp4`, 15 s | `[515:567, 1645:1812]` |
 | `result_victory.png` ("VICTORIA") | `2026-10-22 16-52-10.mp4`, 230 s | `[30:160, 590:1315]` |
 | `result_defeat.png` ("RESULTADO") | `2026-10-22 20-02-56.mp4`, 2500 s | `[50:150, 630:1295]` |
+| `versus_labels.png` ("Rango Grupo PM", tu lado de la pantalla VS) | `samples/fixtures/vs/vs_2026-12-10_34m36.77s.jpg` | `[925:953, 580:800]` |
 
 Son solo texto de la interfaz; no hay arte de Cartas. Si cambia la UI o el idioma del cliente, hay que volver a recortarlas.
 

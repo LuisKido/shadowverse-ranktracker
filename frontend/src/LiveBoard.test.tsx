@@ -10,6 +10,7 @@ function group(n: number, wins: number): WinrateGroup {
 
 const board: LiveBoard = {
   match_id: 11,
+  rival: null,
   field: {
     opponent_leader: 18,
     my_leader: null,
@@ -373,3 +374,42 @@ describe("LiveBoardPanel", () => {
 function artOf(element: HTMLElement): string | null {
   return element.querySelector("img.card-art")?.getAttribute("src") ?? null;
 }
+
+describe("LiveBoardPanel: the opponent from the VS screen (ticket 32)", () => {
+  const kennn = { name: "Kennn", points: 8279, my_points: 15911, wins: 2, losses: 1 };
+
+  it("names the opponent with their points and how I did against them", () => {
+    render(<LiveBoardPanel board={{ ...board, rival: kennn }} />);
+
+    const rival = screen.getByRole("region", { name: "Rival de esta Partida" });
+    expect(rival).toHaveTextContent("Kennn");
+    expect(rival).toHaveTextContent("8279 PM");
+    expect(rival).toHaveTextContent("Ya jugaste 3 veces contra Kennn: 2–1");
+    expect(rival).toHaveTextContent("Tú: 15911 PM");
+  });
+
+  it("says so the first time against them", () => {
+    render(<LiveBoardPanel board={{ ...board, rival: { ...kennn, wins: 0, losses: 0 } }} />);
+
+    expect(screen.getByRole("region", { name: "Rival de esta Partida" })).toHaveTextContent("Primera vez contra Kennn");
+  });
+
+  it("counts a single match in the singular", () => {
+    render(<LiveBoardPanel board={{ ...board, rival: { ...kennn, wins: 0, losses: 1 } }} />);
+
+    expect(screen.getByRole("region", { name: "Rival de esta Partida" })).toHaveTextContent("Ya jugaste 1 vez contra Kennn: 0–1");
+  });
+
+  it("leaves out points that were not read", () => {
+    render(<LiveBoardPanel board={{ ...board, rival: { ...kennn, points: null, my_points: null } }} />);
+
+    const rival = screen.getByRole("region", { name: "Rival de esta Partida" });
+    expect(rival).not.toHaveTextContent("PM");
+  });
+
+  it("shows no opponent line when live did not see the VS screen", () => {
+    render(<LiveBoardPanel board={board} />);
+
+    expect(screen.queryByRole("region", { name: "Rival de esta Partida" })).toBeNull();
+  });
+});

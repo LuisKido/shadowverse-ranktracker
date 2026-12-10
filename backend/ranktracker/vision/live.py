@@ -5,6 +5,8 @@ Capture), so nothing has to be recording.
     python -m ranktracker.vision.live
     python -m ranktracker.vision.live --video "samples/grabaciones/partida.mp4"
     python -m ranktracker.vision.live --campo     also shows the field and my hand as they change
+
+It always reads the VS screen shown when a match is found: both players' names and points.
 """
 
 import argparse
@@ -32,9 +34,10 @@ from ranktracker.vision.detector import MatchDetector, new_events
 from ranktracker.vision.field_watch import CombatEvent, Named
 from ranktracker.vision.screen import ScreenState
 from ranktracker.vision.recording import AppRecorder
-from ranktracker.vision.report import format_report
+from ranktracker.vision.report import clock, format_report
 from ranktracker.vision.scan import catalog_cards, new_detector
 from ranktracker.vision.timeline import DEFAULT_IDLE_GAP, DetectedMatch
+from ranktracker.vision.versus import Versus
 from ranktracker.vision.video import sample_frames
 
 CAPTURES_DIR = Path(__file__).resolve().parents[3] / "samples" / "capturas"
@@ -274,13 +277,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     cards = catalog_cards()
-    record = deal = publish_field = combat = publish_hand = None
+    record = deal = publish_field = combat = publish_hand = remember_versus = None
     my_list: Callable[[], list[int]] = lambda: []
     if not args.sin_app:
         recording = _app_recording(args.app, args.mazo, args.lista, cards)
         if recording is None:
             return 1
-        record, deal, publish_field, combat, publish_hand, my_list = recording
+        record, deal, publish_field, combat, publish_hand, my_list, remember_versus = recording
 
     if args.video:
         frames = paced(sample_frames(args.video, args.every), args.velocidad)
@@ -302,12 +305,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     frames = _saving_on_key(frames, FrameHistory(HISTORY_SECONDS))
     print(f"Esperando una Partida... (G guarda las imágenes de los últimos {HISTORY_SECONDS:g} s; Ctrl+C para salir)\n")
     try:
-        watch = None
+        watchers = [_versus_watch(remember_versus)]
         if args.campo:
             played = lambda: played_by_side(detector.matches())
-            field = _field_watch(cards, publish_field, played, combat)
-            hand = _hand_watch(cards, publish_hand, my_list, lambda: played()["me"])
-            watch = field if hand is None else _both(field, hand)
+            watchers.append(_field_watch(cards, publish_field, played, combat))
+            watchers.append(_hand_watch(cards, publish_hand, my_list, lambda: played()["me"]))
+        watch = _both(*(watcher for watcher in watchers if watcher is not None))
         follow(frames, detector, lambda line: print(line, flush=True), record, watch, deal)
     except KeyboardInterrupt:
         pass
@@ -315,6 +318,36 @@ def main(argv: Sequence[str] | None = None) -> int:
     if unfinished:
         print("\nPartida sin terminar:\n" + format_report(unfinished))
     return 0
+
+
+def _versus_watch(
+    remember: Callable[[float, Versus], None] | None,
+) -> Callable[[float, np.ndarray, ScreenState], None] | None:
+    """Reads the VS screen shown when a match is found (ticket 32), says who plays, and
+    hands it to `remember` (the app's recorder, which sends it with the match). None
+    without Windows OCR."""
+    from ranktracker.vision.ocr import OcrUnavailable, WindowsOcr
+    from ranktracker.vision.versus import VersusReader, VersusWatcher
+
+    try:
+        reader = VersusReader(WindowsOcr())
+    except OcrUnavailable as error:
+        print(f"Sin OCR ({error}): no leo la pantalla VS (nombres y PM).")
+        return None
+    said = [""]
+
+    def side(player) -> str:
+        return f"{player.name or '?'} ({player.points if player.points is not None else '?'} PM)"
+
+    def show(second: float, versus: Versus) -> None:
+        line = f"{side(versus.me)} contra {side(versus.opponent)}"
+        if line != said[0]:
+            said[0] = line
+            print(f"[vs {clock(second)}] {line}", flush=True)
+        if remember is not None:
+            remember(second, versus)
+
+    return VersusWatcher(reader.read, show).observe
 
 
 def _field_watch(
@@ -425,12 +458,14 @@ def _app_recording(
         Callable[[CombatEvent], None],
         Callable[[dict], None],
         Callable[[], list[int]],
+        Callable[[float, Versus], None],
     ]
     | None
 ):
     """How to write the detected matches into the app, how to show it the cards dealt
-    in the mulligan, the field and my hand, and the cards of the list of the match in the
-    app; or None (after saying why) when the app cannot be used."""
+    in the mulligan, the field and my hand, the cards of the list of the match in the
+    app, and how to tell it the VS screen seen; or None (after saying why) when the app
+    cannot be used."""
     http = httpx2.Client(base_url=url, timeout=5.0)
     try:
         http.get("/api/health").raise_for_status()
@@ -488,7 +523,7 @@ def _app_recording(
     def hand(seen: dict) -> None:
         connected(lambda: recorder.hand(seen))
 
-    return record, deal, field, combat, hand, recorder.my_list
+    return record, deal, field, combat, hand, recorder.my_list, recorder.versus
 
 
 def _saving_on_key(

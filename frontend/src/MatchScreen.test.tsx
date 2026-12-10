@@ -369,6 +369,7 @@ describe("MatchScreen: a match the detector is recording", () => {
 
     server.liveBoard({
       match_id: 11,
+      rival: null,
       field: { opponent_leader: 20, my_leader: 20, opponent: [], me: [], age_seconds: 0 },
       opponent: { opponent_class_id: null, tag: null, turn_number: 1, phase: "early", play_points: 1, matches: { n: 0, wins: 0, winrate: null, ci_low: null, ci_high: null, small_sample: true }, reached: 0, plays: [] },
       mine: { turn_number: 1, phase: "early", play_points: 1, extra_play_point: false, mulligan_known: false, hand: [], playable: [], deck: { total: 40, draws: 0, effect_draws: 0, in_deck: 36, unknown_in_hand: 0, over_copies: [], without_effects: [], cards: [] } , plans: [], plans_source: "cost", plans_of: 0, hand_read: false, hand_age_seconds: null, unread: [] },
@@ -402,6 +403,7 @@ describe("MatchScreen: a match the detector is recording", () => {
 
     server.liveBoard({
       match_id: 11,
+      rival: null,
       field: null,
       opponent: { opponent_class_id: null, tag: null, turn_number: 1, phase: "early", play_points: 1, matches: { n: 0, wins: 0, winrate: null, ci_low: null, ci_high: null, small_sample: true }, reached: 0, plays: [] },
       mine: { turn_number: 1, phase: "early", play_points: 1, extra_play_point: false, mulligan_known: true, hand: [], playable: [], deck: { total: 40, draws: 0, effect_draws: 0, in_deck: 36, unknown_in_hand: 0, over_copies: [], without_effects: [], cards: [{ base_card_id: 10022110, name: "Cochera Real", cost: 1, copies_left: 2, draw_chance: 2 / 36, hand_chance: 0 }] } , plans: [], plans_source: "cost", plans_of: 0, hand_read: false, hand_age_seconds: null, unread: [] },

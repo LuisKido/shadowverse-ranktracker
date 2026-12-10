@@ -7,6 +7,7 @@ from ranktracker.vision.mulligan import DetectedMulligan
 from ranktracker.vision.plays import DetectedPlay
 from ranktracker.vision.recording import AppRecorder
 from ranktracker.vision.timeline import DetectedMatch, DetectedTurn
+from ranktracker.vision.versus import Versus, VersusSide
 from tests.fakes.latam import SWORDCRAFT_LINK
 from tests.matches import start_match
 
@@ -446,3 +447,39 @@ def test_my_hand_is_looked_for_among_the_cards_of_the_list_of_the_match_in_the_a
     recorder.sync(detected(turns=[("me", 1, 10.0)]))
 
     assert {PHILDAU, AMALIA, COCHERA} <= set(recorder.my_list())
+
+
+KENNN = Versus(VersusSide("Kido", 15911), VersusSide("Kennn", 8279))
+
+
+def players(match):
+    return match["opponent_name"], match["opponent_points"], match["my_points"]
+
+
+def test_the_vs_screen_seen_just_before_the_match_names_its_players(client, recorder):
+    """Ticket 32: the VS screen shows ~2 s before the mulligan."""
+    recorder.versus(-8.0, KENNN)
+    recorder.sync(detected(turns=[("me", 1, 10.0)]))
+
+    assert players(current(client)) == ("Kennn", 8279, 15911)
+
+
+def test_a_vs_screen_long_before_the_match_was_of_another_match(client, recorder):
+    """live missed this match's VS screen: the last one seen is not this opponent."""
+    recorder.versus(-300.0, KENNN)
+    recorder.sync(detected(turns=[("me", 1, 10.0)]))
+
+    assert players(current(client)) == (None, None, None)
+
+
+def test_without_the_vs_screen_the_match_has_no_players(client, recorder):
+    recorder.sync(detected(turns=[("me", 1, 10.0)]))
+
+    assert players(current(client)) == (None, None, None)
+
+
+def test_a_vs_screen_whose_names_were_not_read_still_gives_the_points(client, recorder):
+    recorder.versus(-8.0, Versus(VersusSide(None, 15911), VersusSide(None, 8279)))
+    recorder.sync(detected(turns=[("me", 1, 10.0)]))
+
+    assert players(current(client)) == (None, 8279, 15911)
