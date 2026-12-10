@@ -17,7 +17,7 @@ from typing import Literal
 
 from ranktracker.card_effects import CardEffects
 from ranktracker.catalog import Card
-from ranktracker.live_mulligan import Leaning, leaning
+from ranktracker.live_mulligan import LEAN_MIN_MATCHES, Leaning, leaning
 from ranktracker.matches import Match
 from ranktracker.play_points import goes_second, max_play_points
 from ranktracker.stats import DEFAULT_SMALL_SAMPLE, CardStats, Filters, MyTurnPlays, Phase, Stats, VersusDeck, Winrate, phase_of
@@ -178,7 +178,8 @@ class MyCardOnTurn:
     scope: CardScope = "phase"
     score: int | None = None
     """Points above (or below) my winrate with decks that carry it when I play it then:
-    the adjusted winrate minus the deck's, x 100 (ticket 30 of phase 2). None if never."""
+    the adjusted winrate minus the deck's, x 100 (ticket 30 of phase 2). None if played
+    then in fewer than LEAN_MIN_MATCHES matches (ticket 31)."""
     hand_chance: float | None = None
     draw_chance: float | None = None
     """For a card I may have drawn: as its DeckCard says. None for the known hand."""
@@ -613,7 +614,10 @@ def _on_turn(base: int, name: str, cost: int, copies: int, card: CardStats | Non
         return MyCardOnTurn(base, name, cost, copies, None, deck, None, "few_data", scope)
     deck_winrate = deck.winrate if deck else None
     lean = leaning(then.n, versus.adjusted, deck_winrate, versus.notable, versus.vs_deck)
-    score = None if versus.adjusted is None or deck_winrate is None else round((versus.adjusted - deck_winrate) * 100)
+    # Like a leaning, a score needs LEAN_MIN_MATCHES: one loss is already points under a good deck.
+    score = None
+    if versus.adjusted is not None and deck_winrate is not None and then.n >= LEAN_MIN_MATCHES:
+        score = round((versus.adjusted - deck_winrate) * 100)
     return MyCardOnTurn(base, name, cost, copies, _plain(then), deck, versus.adjusted, _PLAY[lean], scope, score)
 
 

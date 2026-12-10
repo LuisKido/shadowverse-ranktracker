@@ -3,7 +3,7 @@ card dealt for going first and second (ticket 10 of phase 2)."""
 
 import pytest
 
-from ranktracker.live_mulligan import LIVE_MULLIGAN_SECONDS, LiveMulligan, habit, warning
+from ranktracker.live_mulligan import LIVE_MULLIGAN_SECONDS, LiveMulligan, habit, leaning, warning
 from tests.fakes.latam import SWORDCRAFT_LINK
 from tests.matches import start_match
 from tests.test_mulligan_stats_api import ALBERT, AMALIA, COCHERA, LANCERA, PHILDAU, ZIRCONIA, counts, mulligan_match
@@ -184,3 +184,17 @@ def test_the_habit_needs_three_hands_and_a_clear_rate(dealt, kept, expected):
 )
 def test_the_warning_prefers_a_suggestion_against_the_habit(usual, suggested, kept, dealt, expected):
     assert warning(usual, suggested, kept, dealt) == expected
+
+
+@pytest.mark.parametrize(
+    ("n", "adjusted", "deck", "expected"),
+    [
+        (1, 0.70, 0.77, "few_data"),  # one loss with a deck at 77 %: -7 points, not a leaning (ticket 31)
+        (2, 0.75, 0.70, "few_data"),  # won 2 of 2 with a deck at 70 %: +5 points, not a leaning
+        (3, 0.66, 0.77, "lean_below"),  # lost 2 of 3: a leaning
+        (3, 0.83, 0.77, "lean_above"),
+        (3, 0.75, 0.77, "few_data"),  # under 5 points
+    ],
+)
+def test_a_leaning_needs_three_matches(n, adjusted, deck, expected):
+    assert leaning(n, adjusted, deck, notable=False, vs_deck="below" if adjusted < deck else "above") == expected

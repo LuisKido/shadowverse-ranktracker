@@ -684,3 +684,19 @@ def test_with_fewer_than_five_matches_on_the_turn_a_card_scores_by_its_phase(cli
 
     # Early phase: 24 matches, 14 won, against 14 of 24 for the deck: no difference.
     assert (phildau["scope"], phildau["played_then"]["n"], phildau["played_then"]["wins"], phildau["score"]) == ("phase", 24, 14, 0)
+
+
+def test_a_card_played_in_fewer_than_three_matches_has_no_score_and_no_leaning(client, deck_list_id):
+    """Ticket 31. With 8 wins of 9, the one match with Phildau, lost, would put it at
+    (0 + 10 x 8/9) / 11 = 81 %, 8 points under the deck: one match is not a leaning."""
+    for _ in range(8):
+        play(client, deck_list_id, "win")
+    play(client, deck_list_id, "loss", [(2, PHILDAU)])
+    match = start(client, deck_list_id, turn_order="first")
+    mulligan(client, match, kept=[PHILDAU, COCHERA, LANCERA], returned=[ZIRCONIA], replacements=[ALBERT])
+    next_turn(client, match)
+    next_turn(client, match)  # my turn 2
+
+    phildau = my_card(board(client)["mine"], PHILDAU)
+
+    assert (phildau["played_then"]["n"], phildau["suggestion"], phildau["score"]) == (1, "few_data", None)

@@ -18,6 +18,10 @@ Leaning = Literal["above", "below", "lean_above", "lean_below", "even", "few_dat
 Habit = Literal["keeps", "returns", "mixed", "few"]
 Warning = Literal["against_habit", "never_tried"]
 
+LEAN_MIN_MATCHES = 3
+"""Fewer matches than this make no leaning (ticket 31 of phase 2): with a deck winrate of
+55 % or more, the adjusted winrate of a single loss is already 5 points under it."""
+
 HABIT_MIN_DEALT = 3
 """Fewer opening hands with the card than this say nothing about what I usually do."""
 HABIT_KEEP = 0.8
@@ -49,7 +53,10 @@ class LiveMulligan:
 def leaning(n: int, adjusted: float | None, deck: float | None, notable: bool, vs_deck: str | None) -> Leaning:
     """How a card's winrate (over n matches) compares with its deck's, for a coach to
     say what to do: firm on a notable difference; with fewer matches it only leans, when
-    the adjusted winrate (pulled toward the deck's) still differs by the notable margin."""
+    the adjusted winrate (pulled toward the deck's) still differs by the notable margin,
+    over LEAN_MIN_MATCHES matches or more."""
+    if n < LEAN_MIN_MATCHES:
+        return "few_data"
     if n < NOTABLE_MIN_MATCHES:
         if adjusted is None or deck is None:
             return "few_data"
