@@ -78,6 +78,16 @@ def follow(
                 record(in_progress[-1], False)
 
 
+def played_by_side(matches: Sequence[DetectedMatch]) -> dict[str, tuple[int, ...]]:
+    """The cards each side played in the match in progress (the last one), in order:
+    where its followers are looked for first (ticket 27 of phase 2)."""
+    plays = matches[-1].plays if matches else []
+    return {
+        side: tuple(play.card_id for play in plays if play.player == side and play.kind == "card_play")
+        for side in ("me", "opponent")
+    }
+
+
 class FrameHistory:
     """The frames of the last `seconds`, kept as JPEG, to save when the detector got
     something wrong."""
@@ -274,7 +284,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     frames = _saving_on_key(frames, FrameHistory(HISTORY_SECONDS))
     print(f"Esperando una Partida... (G guarda las imágenes de los últimos {HISTORY_SECONDS:g} s; Ctrl+C para salir)\n")
     try:
-        watch = _field_watch(cards, publish_field) if args.campo else None
+        watch = _field_watch(cards, publish_field, lambda: played_by_side(detector.matches())) if args.campo else None
         follow(frames, detector, lambda line: print(line, flush=True), record, watch, deal)
     except KeyboardInterrupt:
         pass
@@ -285,31 +295,42 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def _field_watch(
-    cards: list[Card], publish: Callable[[dict], None] | None = None
+    cards: list[Card],
+    publish: Callable[[dict], None] | None = None,
+    played: Callable[[], dict[str, tuple[int, ...]]] = lambda: {"me": (), "opponent": ()},
 ) -> Callable[[float, np.ndarray, ScreenState], None]:
     """Shows the field as it changes, and hands it to `publish` (the app's live board);
-    names followers by their art when it was downloaded."""
+    names followers by their art when it was downloaded, looking first among the cards
+    their side played (`played`, asked on the frames' thread)."""
     from concurrent.futures import ThreadPoolExecutor
 
-    from ranktracker.vision.art import ART_DIR, ArtLibrary, FollowerIdentifier, candidates_from
+    from functools import lru_cache
+
+    from ranktracker.vision.art import ART_DIR, ArtLibrary, FollowerIdentifier, candidate_tiers
     from ranktracker.vision.field import FieldReader
     from ranktracker.vision.field_watch import FieldWatcher
 
     identify = None
+    latest = [played()]
     if any(ART_DIR.glob("*.png")):
         identifier = FollowerIdentifier(ArtLibrary())
-        candidates = candidates_from(cards, class_ids=range(8))
         names = {card.card_id: card.name for card in cards}
+        tiers = lru_cache(maxsize=64)(lambda ids: candidate_tiers(ids, cards))
 
         def identify(frame, side, follower):
-            found = identifier.identify(frame, side, follower, candidates)
+            found = identifier.identify_first(frame, side, follower, tiers(latest[0][side]))
             return None if found is None else names[found.card_id] + (" (evolucionado)" if found.evolved else "")
     else:
         print("Sin arte de Cartas: los Seguidores salen sin nombre (descárgalo con python -m ranktracker.vision.art).")
     naming = ThreadPoolExecutor(max_workers=1, thread_name_prefix="naming")
     watcher = FieldWatcher(FieldReader().read, lambda line: print(line, flush=True), identify, naming.submit, publish)
     print("Mostrando el campo: [campo mm:ss] cuando cambia; los nombres llegan aparte.")
-    return watcher.observe
+
+    def observe(second: float, frame: np.ndarray, state: ScreenState) -> None:
+        latest[0] = played()
+        watcher.observe(second, frame, state)
+
+    return observe
 
 
 def choose_deck(decks: list[dict], query: str) -> dict | None:

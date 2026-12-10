@@ -109,3 +109,74 @@ def test_real_followers_are_named():
         ("Congregante del Lazo", False),
     ]
     assert named("me", field.me) == [("Zirconia, Guardia Coronacero", True), ("Caballero", False)]
+
+
+class CountingLibrary(ArtLibrary):
+    def __init__(self, directory):
+        super().__init__(directory)
+        self.loaded: list[str] = []
+
+    def load(self, image_hash):
+        self.loaded.append(image_hash)
+        return super().load(image_hash)
+
+
+def test_a_follower_found_among_the_first_candidates_is_not_looked_for_in_the_rest(tmp_path):
+    library = CountingLibrary(tmp_path)
+    for image_hash, seed in (("played", 2), ("other", 1), ("another", 3)):
+        library.store(image_hash, card_png(seed))
+    identifier = FollowerIdentifier(library)
+    played = {20: ("played", None)}
+
+    found = identifier.identify_first(
+        frame_showing(card_png(2)), "me", FieldFollower(x=900, attack=2, defense=2), [played, {**played, 10: ("other", None), 30: ("another", None)}]
+    )
+
+    assert found.card_id == 20
+    assert library.loaded == ["played"]
+
+
+def test_when_the_first_candidates_do_not_hold_it_the_next_ones_are_tried(tmp_path):
+    library = ArtLibrary(tmp_path)
+    for image_hash, seed in (("played", 1), ("other", 2)):
+        library.store(image_hash, card_png(seed))
+    identifier = FollowerIdentifier(library)
+    played = {10: ("played", None)}
+
+    found = identifier.identify_first(
+        frame_showing(card_png(2)), "me", FieldFollower(x=900, attack=2, defense=2), [played, {**played, 20: ("other", None)}]
+    )
+
+    assert found.card_id == 20
+
+
+def follower_card(card_id, class_id, related=(), card_type=1):
+    from ranktracker.latam import Card
+
+    return Card(card_id, card_id, f"c{card_id}", 2, 2, 2, class_id, card_type, 1, 1, False, True, f"h{card_id}", f"e{card_id}", related_card_ids=related)
+
+
+def test_the_candidates_go_from_the_cards_played_to_their_classes_and_neutrals_to_all():
+    from ranktracker.vision.art import candidate_tiers
+
+    cards = [
+        follower_card(1, 3, related=(2, 9)),  # played; makes the token 2 (and refers to a spell, 9)
+        follower_card(2, 3),
+        follower_card(3, 3),
+        follower_card(4, 0),
+        follower_card(5, 6),
+        follower_card(9, 3, card_type=4),
+    ]
+
+    tiers = candidate_tiers([1, 9, 1], cards)
+
+    assert [sorted(tier) for tier in tiers] == [[1, 2], [1, 2, 3, 4], [1, 2, 3, 4, 5]]
+    assert tiers[0][1] == ("h1", "e1")
+
+
+def test_with_nothing_played_the_candidates_are_all_the_followers():
+    from ranktracker.vision.art import candidate_tiers
+
+    tiers = candidate_tiers([], [follower_card(1, 3), follower_card(4, 0)])
+
+    assert [sorted(tier) for tier in tiers] == [[1, 4]]

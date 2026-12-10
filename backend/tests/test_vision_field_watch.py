@@ -2,7 +2,15 @@
 phase 2, trying part 1 live)."""
 
 from ranktracker.vision.field import Field, FieldFollower
-from ranktracker.vision.field_watch import REPUBLISH_SECONDS, FieldWatcher
+from ranktracker.vision.field_watch import (
+    GONE_SECONDS,
+    MAX_NAME_TRIES,
+    NAME_RETRY_SECONDS,
+    REPUBLISH_SECONDS,
+    STABLE_READS,
+    VANISH_STABLE_READS,
+    FieldWatcher,
+)
 from ranktracker.vision.screen import ScreenState
 
 TURN = ScreenState.MY_TURN
@@ -22,13 +30,21 @@ class Watch:
     def __init__(self, names=None):
         self.lines: list[str] = []
         self.identified: list[tuple[str, int]] = []
+        self.jobs: list = []
+        self.later = False
         names = names or {}
 
         def identify(frame, side, follower):
             self.identified.append((side, follower.x))
             return names.get((side, follower.attack, follower.defense))
 
-        self.watcher = FieldWatcher(read=lambda frame: frame, write=self.lines.append, identify=identify, submit=lambda job: job())
+        def submit(job):
+            if self.later:
+                self.jobs.append(job)
+            else:
+                job()
+
+        self.watcher = FieldWatcher(read=lambda frame: frame, write=self.lines.append, identify=identify, submit=submit)
 
     def show(self, seen: Field, times=3, state=TURN, second=60.0):
         for _ in range(times):
@@ -77,7 +93,7 @@ def test_a_new_follower_is_named_once_and_keeps_its_name_when_the_row_shifts():
     watch.show(field(me=[(900, 2, 2)]))
 
     watch.show(field(me=[(788, 2, 2), (1012, 3, 3)]))  # a second one: both slide aside
-    watch.show(field(me=[(900, 2, 1)]))  # the second one dies: the first slides back, damaged
+    watch.show(field(me=[(900, 2, 1)]), times=VANISH_STABLE_READS)  # the second one dies: the first slides back, damaged
 
     assert watch.identified == [("me", 900), ("me", 1012)]
     assert watch.lines == [
@@ -154,3 +170,101 @@ def test_an_unchanged_field_is_published_again_every_few_seconds_so_the_app_know
     assert len(published) == 2
     watcher.observe(60.0 + 3 * REPUBLISH_SECONDS, seen, ScreenState.UNKNOWN)  # not a turn: nothing read
     assert len(published) == 2
+
+
+def test_a_follower_hidden_for_a_moment_by_an_animation_stays_on_the_field():
+    watch = Watch(names={("me", 2, 2): "Caballero"})
+    watch.show(field(me=[(900, 2, 2)]))
+
+    watch.show(field(), times=VANISH_STABLE_READS - 1)  # a card shown big covers the board
+    watch.show(field(me=[(900, 2, 2)]))
+
+    assert watch.identified == [("me", 900)]
+    assert watch.lines == ["[campo] Tú: Caballero", "[campo 01:00] Rival (líder 20): — | Tú (líder 20): Caballero 2/2"]
+
+
+def test_a_follower_that_leaves_is_taken_off_once_the_field_holds_without_it():
+    watch = Watch()
+    watch.show(field(me=[(900, 2, 2)]))
+
+    watch.show(field(), times=VANISH_STABLE_READS)
+
+    assert watch.lines[-1] == "[campo 01:00] Rival (líder 20): — | Tú (líder 20): —"
+
+
+def test_a_new_follower_still_shows_as_soon_as_the_field_holds_still():
+    watch = Watch()
+    watch.show(field(me=[(900, 2, 2)]))
+
+    watch.show(field(me=[(788, 2, 2), (1012, 3, 3)]), times=STABLE_READS)
+
+    assert watch.lines[-1] == "[campo 01:00] Rival (líder 20): — | Tú (líder 20): ? 2/2 · ? 3/3"
+
+
+def test_a_follower_back_soon_where_it_was_with_the_same_numbers_keeps_its_name_without_looking_again():
+    watch = Watch(names={("me", 2, 2): "Caballero"})
+    watch.show(field(me=[(900, 2, 2)]), second=60.0)
+    watch.show(field(), times=VANISH_STABLE_READS, second=61.0)
+
+    watch.show(field(me=[(905, 2, 2)]), second=60.0 + GONE_SECONDS - 0.5)
+
+    assert watch.identified == [("me", 900)]
+    assert watch.lines[-1] == "[campo 01:04] Rival (líder 20): — | Tú (líder 20): Caballero 2/2"
+
+
+def test_a_follower_back_after_a_while_is_looked_for_again():
+    watch = Watch(names={("me", 2, 2): "Caballero"})
+    watch.show(field(me=[(900, 2, 2)]), second=60.0)
+    watch.show(field(), times=VANISH_STABLE_READS, second=61.0)
+
+    watch.show(field(me=[(900, 2, 2)]), second=61.0 + GONE_SECONDS + 0.5)
+
+    assert watch.identified == [("me", 900), ("me", 900)]
+
+
+def test_an_unnamed_follower_is_looked_for_again_every_few_seconds_up_to_a_limit():
+    watch = Watch()
+    seen = field(opponent=[(900, 5, 7)])
+    watch.show(seen, second=60.0)
+
+    for tick in range(1, 40):
+        watch.show(seen, times=1, second=60.0 + tick * 0.5)
+
+    assert len(watch.identified) == MAX_NAME_TRIES
+    watch.identified.clear()
+    watch.show(seen, times=1, second=60.0 + NAME_RETRY_SECONDS - 0.1)
+    assert watch.identified == []
+
+
+def test_a_retry_that_finds_the_name_shows_it():
+    names = {("me", 0, 0): "nadie"}
+    watch = Watch(names=names)
+    seen = field(opponent=[(900, 5, 7)])
+    watch.show(seen, second=60.0)
+
+    names[("opponent", 5, 7)] = "Lishenna"  # the effect that covered it is over
+    watch.show(seen, times=1, second=60.0 + NAME_RETRY_SECONDS)
+
+    assert watch.lines[-1] == "[campo] Rival: Lishenna"
+
+
+def test_no_name_is_looked_for_while_one_is_still_being_looked_for():
+    watch = Watch()
+    watch.later = True
+    seen = field(opponent=[(900, 5, 7)])
+    watch.show(seen, second=60.0)
+
+    watch.show(seen, times=1, second=60.0 + 3 * NAME_RETRY_SECONDS)
+
+    assert len(watch.jobs) == 1
+
+
+def test_a_name_is_not_looked_for_once_its_follower_has_left():
+    watch = Watch()
+    watch.later = True
+    watch.show(field(me=[(900, 2, 2)]))
+    watch.show(field(), times=VANISH_STABLE_READS)
+
+    watch.jobs.pop(0)()
+
+    assert watch.identified == []

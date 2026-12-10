@@ -9,7 +9,7 @@ crop differs per card, so the scale is not fixed.
 
     python -m ranktracker.vision.art     downloads the art the local catalog is missing"""
 
-from collections.abc import Callable, Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -98,6 +98,30 @@ def candidates_from(cards: Iterable[Card], class_ids: Collection[int]) -> dict[i
     }
 
 
+def candidate_tiers(played: Iterable[int], cards: Iterable[Card]) -> list[Candidates]:
+    """Where to look for a follower of one side, nearest first (ticket 27 of phase 2):
+    the followers that side played and the ones its cards make; then the followers of
+    the classes it played, and the neutrals; then every follower. Each tier holds the
+    one before, so a clear match is clear against those too."""
+    by_id = {card.card_id: card for card in cards}
+    followers = {card_id: card for card_id, card in by_id.items() if card.type == FOLLOWER_TYPE}
+    played_cards = [by_id[card_id] for card_id in dict.fromkeys(played) if card_id in by_id]
+    near = {card.card_id for card in played_cards} | {related for card in played_cards for related in card.related_card_ids}
+    classes = {card.class_id for card in played_cards} - {0}
+    tiers: list[set[int]] = [
+        {card_id for card_id in near if card_id in followers},
+        ({card_id for card_id in near if card_id in followers} | {card_id for card_id, card in followers.items() if card.class_id in classes | {0}})
+        if classes
+        else set(),
+        set(followers),
+    ]
+    chosen: list[Candidates] = []
+    for tier in tiers:
+        if tier and (not chosen or tier != set(chosen[-1])):
+            chosen.append({card_id: (followers[card_id].card_image_hash, followers[card_id].evo_card_image_hash) for card_id in sorted(tier)})
+    return chosen
+
+
 class FollowerIdentifier:
     def __init__(self, library: ArtLibrary) -> None:
         self._library = library
@@ -106,15 +130,35 @@ class FollowerIdentifier:
         self, frame_bgr: np.ndarray, side: str, follower: FieldFollower, candidates: Candidates
     ) -> IdentifiedFollower | None:
         """Which candidate the follower is, from its portrait; None if none is clearly it."""
+        return self.identify_first(frame_bgr, side, follower, [candidates])
+
+    def identify_first(
+        self, frame_bgr: np.ndarray, side: str, follower: FieldFollower, tiers: Sequence[Candidates]
+    ) -> IdentifiedFollower | None:
+        """Which candidate the follower is, looking in each tier in turn (see
+        candidate_tiers) until one holds it clearly; None if none does."""
         patch = self._patch(frame_bgr, side, follower)
         if patch is None:
             return None
+        scores: dict[str, float | None] = {}
+        for candidates in tiers:
+            found = self._best(patch, candidates, scores)
+            if found is not None:
+                return found
+        return None
+
+    def _best(self, patch: np.ndarray, candidates: Candidates, scores: dict[str, float | None]) -> IdentifiedFollower | None:
         scored: list[tuple[float, int, bool]] = []
         for card_id, (art_hash, evolved_hash) in candidates.items():
             for evolved, image_hash in ((False, art_hash), (True, evolved_hash)):
-                art = self._library.load(image_hash) if image_hash else None
-                if art is not None:
-                    scored.append((_best_match(art, patch), card_id, evolved))
+                if not image_hash:
+                    continue
+                if image_hash not in scores:
+                    art = self._library.load(image_hash)
+                    scores[image_hash] = None if art is None else _best_match(art, patch)
+                score = scores[image_hash]
+                if score is not None:
+                    scored.append((score, card_id, evolved))
         if not scored:
             return None
         score, card_id, evolved = max(scored)

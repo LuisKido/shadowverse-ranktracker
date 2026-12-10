@@ -161,3 +161,21 @@ def test_follow_hands_the_cards_dealt_to_the_recorder_while_choosing_the_mulliga
     )
 
     assert dealt == [[1, 2, 3, 4], [1, 2, 3, 4]]
+
+
+def test_the_cards_each_side_played_in_the_match_in_progress_are_where_its_followers_are_looked_for_first():
+    from ranktracker.vision.live import played_by_side
+    from ranktracker.vision.plays import DetectedPlay
+    from ranktracker.vision.timeline import DetectedMatch
+
+    plays = [
+        DetectedPlay("opponent", 1, 10, "a", 5.0),
+        DetectedPlay("me", 1, 20, "b", 9.0),
+        DetectedPlay("me", 2, 30, "c", 15.0, kind="card_added"),  # only reached my hand
+        DetectedPlay("opponent", 2, 11, "d", 20.0),
+    ]
+    old = DetectedMatch(0.0, 1.0, True, "first", "win", [], [DetectedPlay("me", 1, 99, "old", 0.5)])
+    current = DetectedMatch(2.0, 30.0, True, "first", None, [], plays)
+
+    assert played_by_side([old, current]) == {"me": (20,), "opponent": (10, 11)}
+    assert played_by_side([]) == {"me": (), "opponent": ()}
