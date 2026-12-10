@@ -6,6 +6,7 @@ import { classSlug } from "./classes";
 import { ClosePanel } from "./ClosePanel";
 import { cardPool, DETECTED_EVENT_KINDS, TurnLog, turnLabel } from "./MatchRecorder";
 import { DeckPanel, LiveBoardPanel } from "./LiveBoard";
+import { LivePanelBoundary } from "./LivePanelBoundary";
 import { describeError } from "./MatchScreen";
 import { OpponentTags } from "./OpponentTags";
 
@@ -117,7 +118,11 @@ export function DetectedMatchRecorder({ api, match, onChange, onClosed, onEditMu
           quitas lo que no pasó.
         </p>
 
-        {board && <LiveBoardPanel board={board} />}
+        {board && (
+          <LivePanelBoundary name="el tablero" resetKey={board}>
+            <LiveBoardPanel board={board} />
+          </LivePanelBoundary>
+        )}
 
         <button
           type="button"
@@ -189,7 +194,11 @@ export function DetectedMatchRecorder({ api, match, onChange, onClosed, onEditMu
         <button type="button" className="button ghost block" onClick={onEditMulligan}>
           {match.mulligan ? "✓ Mulligan registrado · editar" : "Registrar Mulligan"}
         </button>
-        {board && <DeckPanel board={board} />}
+        {board && (
+          <LivePanelBoundary name="tu Mazo" resetKey={board}>
+            <DeckPanel board={board} />
+          </LivePanelBoundary>
+        )}
         <TurnLog match={match} warnings={eventWarnings} onRemove={remove} />
         <OpponentTags api={api} match={match} onChange={onChange} />
         <ClosePanel api={api} match={match} onChange={onChange} onClosed={onClosed} run={run} />

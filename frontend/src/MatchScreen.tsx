@@ -4,6 +4,7 @@ import { ApiError, type ApiClient, type Deck, type LiveBoard, type LiveMulligan,
 import { className } from "./classes";
 import { DetectedMatchRecorder } from "./DetectedMatchRecorder";
 import { LiveMulliganPanel } from "./LiveMulliganPanel";
+import { LivePanelBoundary } from "./LivePanelBoundary";
 import { MatchRecorder } from "./MatchRecorder";
 import { MulliganStep } from "./MulliganStep";
 
@@ -60,7 +61,12 @@ export function MatchScreen({ api, pollMs = POLL_MS }: { api: ApiClient; pollMs?
   if (error) return <p role="alert" className="notice danger">{error}</p>;
   if (match === undefined) return <p className="muted">Cargando…</p>;
   // While the detector sees a mulligan it will start the match itself: no form meanwhile.
-  if (match === null && liveMulligan) return <LiveMulliganPanel mulligan={liveMulligan} />;
+  if (match === null && liveMulligan)
+    return (
+      <LivePanelBoundary name="el Mulligan en vivo" resetKey={liveMulligan}>
+        <LiveMulliganPanel mulligan={liveMulligan} />
+      </LivePanelBoundary>
+    );
   if (match === null)
     return (
       <>

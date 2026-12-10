@@ -1,8 +1,8 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import type { TurnOrder } from "./api";
+import type { LiveBoard, TurnOrder } from "./api";
 import { MatchScreen } from "./MatchScreen";
 import { fakeApiClient } from "./test/fakeApiClient";
 import { fakeMatchServer, swordcraftDeck } from "./test/fakeMatchServer";
@@ -376,6 +376,22 @@ describe("MatchScreen: a match the detector is recording", () => {
 
     const leaders = await screen.findByRole("region", { name: "Líderes" });
     expect(within(leaders).getByLabelText("Líder del Rival: 20")).toBeInTheDocument();
+  });
+
+  it("keeps the match on screen when the live board cannot be shown", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {}); // React logs the caught error
+    const server = fakeMatchServer({ lastUsedDeckListId: 7 });
+    await server.detectorStarts("first");
+    render(<MatchScreen api={server.api} pollMs={POLL_MS} />);
+    await screen.findByRole("heading", { name: "Tu Turno 1" });
+
+    // A board missing what the screen expects, as from a backend older than the front.
+    server.liveBoard({ match_id: 11, field: null } as unknown as LiveBoard);
+
+    expect(await screen.findByText(/No pude mostrar el tablero/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Tu Turno 1" })).toBeInTheDocument();
+    expect(screen.getByText("Lo registrado")).toBeInTheDocument();
+    vi.restoreAllMocks();
   });
 
   it("puts my deck in the side column, above what was recorded", async () => {
