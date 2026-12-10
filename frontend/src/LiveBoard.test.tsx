@@ -208,14 +208,14 @@ describe("LiveBoardPanel", () => {
 
     const mine = screen.getByRole("region", { name: "Tu mano en tu Turno 3" });
     expect(within(within(mine).getByRole("list", { name: "Sabes que tienes" })).getAllByRole("listitem").map(artOf)).toEqual([
-      "/api/cards/10103110/art",
-      "/api/cards/10124110/art",
+      "/api/cards/10103110/art?v=2",
+      "/api/cards/10124110/art?v=2",
     ]);
     const deck = screen.getByRole("region", { name: "Tu Mazo" });
     expect(within(within(deck).getByRole("group", { name: "Coste 5" })).getAllByRole("listitem").map(artOf)).toEqual([
-      "/api/cards/10124110/art",
+      "/api/cards/10124110/art?v=2",
     ]);
-    expect(artOf(screen.getByTitle(/^Abanico de Otohime:/))).toBe("/api/cards/10143210/art");
+    expect(artOf(screen.getByTitle(/^Abanico de Otohime:/))).toBe("/api/cards/10143210/art?v=2");
   });
 });
 

@@ -59,24 +59,23 @@ describe("LiveMulliganPanel", () => {
     ]);
   });
 
-  it("says what to do with each card going first and second, with the numbers behind it", () => {
+  it("says what to do with each card going first and second with a symbol, and the numbers behind it in its name", () => {
     render(<LiveMulliganPanel mulligan={live} />);
 
     const [phildau, amalia, cochera] = within(screen.getByRole("table", { name: "Cartas repartidas" })).getAllByRole("row").slice(1);
     const first = within(phildau).getByRole("cell", { name: /^Primero/ });
-    expect(first).toHaveTextContent("Quédatela");
-    expect(first).toHaveTextContent("Con ella ganaste 14 de 20 (70 %)");
-    expect(first).toHaveTextContent("Normalmente 53 %");
+    expect(within(first).getByText("✓")).toBeInTheDocument();
+    expect(first).toHaveTextContent("14 de 20 · 70 %");
     expect(first).toHaveAccessibleName(
       "Primero: Quédatela. Con ella en la mano ganaste 14 de 20 (70 %), ajustado 64 %, por encima del 53 % de tus Partidas con esta Carta en el Mazo. Conservada 75 %, devuelta 25 %",
     );
+    expect(first).toHaveAttribute("title", expect.stringContaining("Diferencia notable"));
     expect(first).toHaveClass("is-keep");
-    const second = within(phildau).getByRole("cell", { name: /^Segundo/ });
-    expect(second).toHaveTextContent("Sin datos claros");
-    expect(second).toHaveTextContent("decide tú");
-    expect(within(amalia).getByRole("cell", { name: /^Primero/ })).toHaveTextContent("Devuélvela");
-    expect(within(amalia).getByRole("cell", { name: /^Segundo/ })).toHaveTextContent("Nunca la tuviste en la mano");
-    expect(within(cochera).getByRole("cell", { name: /^Primero/ })).toHaveTextContent("Da igual");
+    const second = within(phildau).getByRole("cell", { name: /^Segundo: Sin datos claros/ });
+    expect(within(second).getByText("?")).toBeInTheDocument();
+    expect(within(amalia).getByRole("cell", { name: /^Primero: Devuélvela/ })).toHaveTextContent("↺");
+    expect(within(amalia).getByRole("cell", { name: /^Segundo/ })).toHaveTextContent("nunca en tu mano");
+    expect(within(cochera).getByRole("cell", { name: /^Primero: Da igual/ })).toHaveTextContent("=");
   });
 
   it("marks a suggestion with few matches as a leaning", () => {
@@ -89,24 +88,31 @@ describe("LiveMulliganPanel", () => {
     render(<LiveMulliganPanel mulligan={leaning} />);
 
     const first = within(within(screen.getByRole("table", { name: "Cartas repartidas" })).getAllByRole("row")[1]).getByRole("cell", {
-      name: /^Primero/,
+      name: /^Primero: Quédatela/,
     });
-    expect(first).toHaveTextContent("Quédatela");
-    expect(first).toHaveTextContent("Pocas Partidas");
-    expect(first).toHaveClass("is-lean-keep");
+    expect(within(first).getByText("✓")).toHaveClass("is-lean");
+    expect(first).toHaveAttribute("title", expect.stringContaining("Pocas Partidas: es una tendencia"));
   });
 
-  it("sums up the suggested mulligan going first and going second", () => {
+  it("shows how far each card is from enough matches to be sure", () => {
     render(<LiveMulliganPanel mulligan={live} />);
 
-    const summary = screen.getByRole("region", { name: "Mulligan sugerido" });
-    const first = within(summary).getByRole("group", { name: "Si vas Primero" });
-    expect(within(first).getByText("Quédate con")).toBeInTheDocument();
-    expect(first).toHaveTextContent("Quédate conPhildau, Guardia Leonino ×2");
-    expect(first).toHaveTextContent("DevuelveAmalia, Paladina Aceroluz");
-    expect(first).toHaveTextContent("Da igualCochera Real");
-    const second = within(summary).getByRole("group", { name: "Si vas Segundo" });
-    expect(second).toHaveTextContent("Sin datos claros: decide túPhildau, Guardia Leonino ×2, Amalia, Paladina Aceroluz, Cochera Real");
+    const [phildau] = within(screen.getByRole("table", { name: "Cartas repartidas" })).getAllByRole("row").slice(1);
+    const meters = within(phildau).getAllByRole("meter");
+    expect(meters.map((meter) => [meter.getAttribute("aria-valuenow"), meter.getAttribute("aria-valuemax")])).toEqual([
+      ["20", "20"],
+      ["3", "20"],
+    ]);
+    expect(meters[1]).toHaveAccessibleName("3 de 20 Partidas para estar seguro");
+  });
+
+  it("heads each turn order with how often I win with this deck, and explains the symbols", () => {
+    render(<LiveMulliganPanel mulligan={live} />);
+
+    expect(screen.getByRole("columnheader", { name: "Primero · ganas 53 %" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Segundo · ganas 40 %" })).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Qué significa cada símbolo" })).toHaveTextContent("✓ quédatela");
+    expect(screen.queryByRole("region", { name: "Mulligan sugerido" })).not.toBeInTheDocument();
   });
 
   it("shows each dealt card's art next to its name", () => {
@@ -114,10 +120,10 @@ describe("LiveMulliganPanel", () => {
 
     const rows = within(screen.getByRole("table", { name: "Cartas repartidas" })).getAllByRole("rowheader");
     expect(rows.map(artOf)).toEqual([
-      "/api/cards/10103110/art",
-      "/api/cards/10123140/art",
-      "/api/cards/10022110/art",
-      "/api/cards/10103110/art",
+      "/api/cards/10103110/art?v=2",
+      "/api/cards/10123140/art?v=2",
+      "/api/cards/10022110/art?v=2",
+      "/api/cards/10103110/art?v=2",
     ]);
   });
 });

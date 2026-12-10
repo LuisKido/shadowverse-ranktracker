@@ -421,7 +421,7 @@ function statsQueryString(filters: StatsFilters): string {
 
 /** The thumbnail of a card's art (any card of the catalog, by its card_id). */
 export function cardArtUrl(cardId: number): string {
-  return `/api/cards/${cardId}/art`;
+  return `/api/cards/${cardId}/art?v=2`; // v: the backend's THUMB_VERSION, so a new crop is not hidden by the browser's cache
 }
 
 export function createHttpApiClient(baseUrl = ""): ApiClient {

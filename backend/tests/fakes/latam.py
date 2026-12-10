@@ -51,10 +51,13 @@ class FakeLatamSource:
 
 
 def drawn_card_image() -> bytes:
-    """A 530x687 card image like the site's: the art red, the frame and text blue."""
+    """A 530x687 card image laid out like the site's: the frame blue, the art red, and
+    over the top of the art the cost (top left) and the name banner in green."""
     image = np.zeros((687, 530, 3), np.uint8)
     image[:] = (255, 0, 0)  # BGR blue
-    image[60:600, 30:500] = (0, 0, 255)  # BGR red
+    image[140:560, 70:465] = (0, 0, 255)  # BGR red: the art
+    image[60:135, 110:480] = (0, 255, 0)  # BGR green: the name banner
+    image[20:150, 0:125] = (0, 255, 0)  # the cost
     return cv2.imencode(".png", image)[1].tobytes()
 
 

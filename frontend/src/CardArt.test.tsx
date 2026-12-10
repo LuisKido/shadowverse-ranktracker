@@ -8,7 +8,7 @@ describe("CardArt", () => {
     const { container } = render(<CardArt cardId={10103110} />);
 
     const image = container.querySelector("img")!;
-    expect(image.getAttribute("src")).toBe("/api/cards/10103110/art");
+    expect(image.getAttribute("src")).toBe("/api/cards/10103110/art?v=2");
     expect(image.getAttribute("alt")).toBe("");
     expect(image.getAttribute("loading")).toBe("lazy");
   });

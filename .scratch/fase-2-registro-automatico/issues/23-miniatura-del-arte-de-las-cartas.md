@@ -47,3 +47,15 @@
   - el registro de Turnos.
 - `.live-list li` sumó una columna para la miniatura.
 - La primera vez que se ve cada Carta, el backend baja su imagen del sitio (~1 s); después la lee de `backend/card_thumbs/`.
+
+## Ajustes tras usarlo (2026-12-09)
+
+- **Recorte corregido.** El primer recorte (y 60–440) tomaba el coste y la franja del nombre, y la miniatura se veía como una Carta aplastada.
+  - Ahora toma solo el arte: y 155–455, x 95–455, proporción 6:5, mostrado a la misma proporción.
+  - `THUMB_VERSION` = 2 en el nombre del archivo y `?v=2` en la URL, para que ni el disco ni el navegador muestren las viejas.
+- **Mulligan en vivo compacto** (pedido de Luis: menos texto, más símbolos), según la maqueta que aprobó:
+  - por orden de Turno, un símbolo (✓ quédatela, ↺ devuélvela, = da igual, ? faltan datos), con borde punteado si es tendencia;
+  - "ganadas de jugadas · %" y una barra de cuántas Partidas faltan para llegar a 20;
+  - las frases pasan al tooltip;
+  - se quitó el resumen "Mulligan sugerido";
+  - la cabecera de cada columna dice cuánto ganas yendo Primero o Segundo.

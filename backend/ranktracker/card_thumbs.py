@@ -13,10 +13,13 @@ import numpy as np
 
 THUMBS_DIR = Path(__file__).resolve().parents[1] / "card_thumbs"
 
-THUMB_REGION = (60, 440, 30, 500)
-"""(y0, y1, x0, x1) of a card image (530x687): the top of its art, below the cost and
-above the name, the same for followers, spells and amulets."""
-THUMB_WIDTH = 120
+THUMB_REGION = (155, 455, 95, 455)
+"""(y0, y1, x0, x1) of a card image (530x687): the upper middle of its art, below the
+cost and the name banner (which end at y~150) and inside the frame (x~70-465), the
+same for followers, spells and amulets."""
+THUMB_WIDTH = 144
+THUMB_VERSION = 2
+"""Part of the file name: a new crop leaves the thumbnails of the old one unused."""
 JPEG_QUALITY = 85
 
 
@@ -28,7 +31,7 @@ class CardThumbnails:
 
     def get(self, image_hash: str) -> bytes:
         """The thumbnail (JPEG) of the art with that hash."""
-        path = self._directory / f"{image_hash}.jpg"
+        path = self._directory / f"{image_hash}-v{THUMB_VERSION}.jpg"
         if path.is_file():
             return path.read_bytes()
         thumbnail = _thumbnail(self._fetch(image_hash), image_hash)

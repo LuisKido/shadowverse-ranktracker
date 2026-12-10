@@ -1452,116 +1452,121 @@ textarea:focus-visible {
   font-size: 0.8em;
 }
 
-/* Live mulligan: the suggestion leads each side; keep and return get colour, the rest stays neutral. */
+/* Live mulligan: a symbol per turn order (green keep, red return, grey the rest; dashed
+   when it is only a leaning), its numbers and how far it is from 20 matches. */
 .live-mulligan {
   margin-bottom: 1rem;
 }
 
+.live-mulligan-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.2rem;
+  margin: 0.5rem 0 0.75rem;
+  padding: 0;
+  list-style: none;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.live-mulligan-legend li {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.live-mulligan-legend .mulligan-symbol {
+  width: 1.4rem;
+  height: 1.4rem;
+  font-size: 0.85rem;
+}
+
+.live-mulligan-card {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 600;
+}
+
+.live-mulligan-card .card-art {
+  width: 3.6rem;
+  height: 3rem;
+  margin-right: 0.2rem;
+}
+
 .live-mulligan-table .live-side {
-  vertical-align: top;
-  white-space: normal;
-  min-width: 14rem;
+  vertical-align: middle;
+  min-width: 9rem;
 }
 
-.live-mulligan-table .live-side > * {
-  display: block;
+.live-side-body {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
 }
 
-.live-mulligan-table .verdict {
+.live-side-numbers {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.9rem;
+}
+
+.mulligan-symbol {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 2.1rem;
+  height: 2.1rem;
+  border-radius: 50%;
+  border: 2px solid transparent;
   font-size: 1.15rem;
   font-weight: 700;
+  line-height: 1;
 }
 
-.live-mulligan-table .confidence {
-  font-size: 0.75em;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  margin-bottom: 0.2rem;
-}
-
-.live-mulligan-table .is-keep {
-  background: color-mix(in srgb, var(--heat-above) 35%, var(--surface-2));
-}
-
-.live-mulligan-table .is-return {
-  background: color-mix(in srgb, var(--heat-below) 35%, var(--surface-2));
-}
-
-.live-mulligan-table .is-lean-keep {
-  background: color-mix(in srgb, var(--heat-above) 15%, var(--surface-2));
-}
-
-.live-mulligan-table .is-lean-return {
-  background: color-mix(in srgb, var(--heat-below) 15%, var(--surface-2));
-}
-
-.live-mulligan-table .is-few-data .verdict,
-.live-mulligan-table .is-empty .verdict,
-.live-mulligan-table .is-no-difference .verdict {
-  color: var(--text-muted);
-}
-
-.live-mulligan-summary {
-  margin: 1rem 0;
-}
-
-.live-mulligan-summary h3 {
-  margin: 0 0 0.5rem;
-}
-
-.live-mulligan-orders {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 1rem;
-}
-
-.live-mulligan-order {
-  padding: 0.75rem 1rem;
-  border-radius: 10px;
-  background: var(--surface-2);
-}
-
-.live-mulligan-order h4 {
-  margin: 0 0 0.5rem;
-}
-
-.live-mulligan-order dl {
-  display: grid;
-  gap: 0.35rem;
-  margin: 0;
-}
-
-.live-mulligan-group {
-  display: grid;
-  grid-template-columns: 11rem 1fr;
-  gap: 0.5rem;
-}
-
-.live-mulligan-group dt {
-  font-weight: 700;
-}
-
-.live-mulligan-group dd {
-  margin: 0;
-}
-
-.live-mulligan-group.is-keep dt {
+.mulligan-symbol.is-keep {
   color: var(--heat-above);
+  background: color-mix(in srgb, var(--heat-above) 22%, transparent);
 }
 
-.live-mulligan-group.is-return dt {
+.mulligan-symbol.is-return {
   color: var(--heat-below);
+  background: color-mix(in srgb, var(--heat-below) 22%, transparent);
 }
 
-.live-mulligan-group.is-same dt,
-.live-mulligan-group.is-decide dt {
+.mulligan-symbol.is-no-difference,
+.mulligan-symbol.is-few-data {
   color: var(--text-muted);
+  background: rgb(255 255 255 / 0.06);
 }
 
-.live-mulligan-table .vs-deck {
-  display: inline;
-  font-size: 0.8em;
+.mulligan-symbol.is-lean {
+  background: transparent;
+  border: 2px dashed currentColor;
+}
+
+.mulligan-meter,
+.mulligan-meter-sample {
+  display: block;
+  width: 4.5rem;
+  height: 4px;
+  border-radius: 2px;
+  background: rgb(255 255 255 / 0.1);
+  overflow: hidden;
+}
+
+.mulligan-meter > span {
+  display: block;
+  height: 100%;
+  background: var(--text-muted);
+}
+
+.mulligan-meter-sample {
+  display: inline-block;
+  width: 2rem;
+  background: linear-gradient(to right, var(--text-muted) 40%, rgb(255 255 255 / 0.1) 40%);
 }
 
 /* Partida with no match: waiting for the detector. */
@@ -1848,8 +1853,8 @@ textarea:focus-visible {
 /* Card art thumbnails (ticket 23): beside a card's name, the top of its art */
 .card-art {
   display: inline-block;
-  width: 2.6rem;
-  height: 1.9rem;
+  width: 2.4rem;
+  height: 2rem; /* the thumbnail's own 6:5 */
   margin-right: 0.45rem;
   border-radius: 4px;
   object-fit: cover;
@@ -1860,8 +1865,8 @@ textarea:focus-visible {
 
 .turn-log .card-art,
 .live-deck-cost .card-art {
-  width: 1.9rem;
-  height: 1.4rem;
+  width: 1.8rem;
+  height: 1.5rem;
   margin-right: 0.35rem;
 }
 

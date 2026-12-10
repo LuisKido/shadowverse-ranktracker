@@ -29,8 +29,9 @@ def test_a_cards_art_is_a_small_colour_jpeg_of_its_art_only(make_client):
     image = decoded(response)
     height, width, _ = image.shape
     assert width <= 160 and height <= 160
-    blue, green, red = image.reshape(-1, 3).mean(axis=0)
-    assert red > 200 and blue < 50  # the drawn art is red, the frame and text around it blue
+    blue, green, red = image.reshape(-1, 3).max(axis=0)
+    assert image.reshape(-1, 3).mean(axis=0)[2] > 200  # the drawn art is red
+    assert blue < 60 and green < 60  # neither the frame (blue) nor the cost and name (green)
 
 
 def test_the_art_is_fetched_from_the_site_once_and_then_read_from_disk(make_client):
