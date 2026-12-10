@@ -2,7 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import type { LiveBoard, WinrateGroup } from "./api";
-import { LiveBoardPanel } from "./LiveBoard";
+import { DeckPanel, LiveBoardPanel } from "./LiveBoard";
 
 function group(n: number, wins: number): WinrateGroup {
   return { n, wins, winrate: n ? wins / n : null, ci_low: n ? 0.1 : null, ci_high: n ? 0.9 : null, small_sample: n < 10 };
@@ -21,13 +21,16 @@ const board: LiveBoard = {
     opponent_class_id: 4,
     tag: null,
     turn_number: 2,
+    phase: "early",
+    play_points: 2,
     matches: group(24, 12),
+    reached: 24,
     plays: [
       {
         base_card_id: 10143210,
         name: "Abanico de Otohime",
         cost: 1,
-        seen_on_turn: 18,
+        seen_in_phase: 18,
         share: 0.75,
         winrate: group(18, 4),
         versus: { adjusted: 0.35, vs_deck: "below", notable: true },
@@ -37,7 +40,7 @@ const board: LiveBoard = {
         base_card_id: 10041110,
         name: "Piromorfo Abrasador",
         cost: 2,
-        seen_on_turn: 3,
+        seen_in_phase: 3,
         share: 0.125,
         winrate: group(3, 2),
         versus: { adjusted: 0.52, vs_deck: "above", notable: false },
@@ -47,15 +50,17 @@ const board: LiveBoard = {
   },
   mine: {
     turn_number: 3,
+    phase: "early",
     play_points: 3,
     extra_play_point: false,
     mulligan_known: true,
     hand: [
-      { base_card_id: 10103110, name: "Phildau, Guardia Leonino", cost: 2, copies: 2, on_turn: group(20, 15), deck: group(40, 22), adjusted: 0.69, suggestion: "play" },
-      { base_card_id: 10124110, name: "Albert, Sable de Levin", cost: 5, copies: 1, on_turn: null, deck: group(40, 22), adjusted: null, suggestion: "few_data" },
+      { base_card_id: 10103110, name: "Phildau, Guardia Leonino", cost: 2, copies: 2, in_phase: group(20, 15), deck: group(40, 22), adjusted: 0.69, suggestion: "play", hand_chance: null, draw_chance: null },
+      { base_card_id: 10124110, name: "Albert, Sable de Levin", cost: 5, copies: 1, in_phase: null, deck: group(40, 22), adjusted: null, suggestion: "few_data", hand_chance: null, draw_chance: null },
     ],
     playable: [
-      { base_card_id: 10022110, name: "Cochera Real", cost: 1, copies: 2, on_turn: group(4, 1), deck: group(40, 22), adjusted: 0.45, suggestion: "lean_hold" },
+      { base_card_id: 10022110, name: "Cochera Real", cost: 1, copies: 2, in_phase: group(4, 1), deck: group(40, 22), adjusted: 0.45, suggestion: "lean_hold", hand_chance: 2 / 34, draw_chance: 2 / 34 },
+      { base_card_id: 10021110, name: "Bandera Real", cost: 2, copies: 3, in_phase: group(25, 18), deck: group(40, 22), adjusted: 0.68, suggestion: "play", hand_chance: 3 / 34, draw_chance: 3 / 34 },
     ],
     deck: {
       total: 40,
@@ -66,11 +71,25 @@ const board: LiveBoard = {
       over_copies: [],
       without_effects: [],
       cards: [
-        { base_card_id: 10022110, name: "Cochera Real", cost: 1, copies_left: 2, draw_chance: 2 / 34 },
-        { base_card_id: 10103110, name: "Phildau, Guardia Leonino", cost: 3, copies_left: 1, draw_chance: 1 / 34 },
-        { base_card_id: 10124110, name: "Albert, Sable de Levin", cost: 5, copies_left: 3, draw_chance: 3 / 34 },
+        { base_card_id: 10022110, name: "Cochera Real", cost: 1, copies_left: 2, draw_chance: 2 / 34, hand_chance: 2 / 34 },
+        { base_card_id: 10021110, name: "Bandera Real", cost: 2, copies_left: 3, draw_chance: 3 / 34, hand_chance: 3 / 34 },
+        { base_card_id: 10103110, name: "Phildau, Guardia Leonino", cost: 3, copies_left: 1, draw_chance: 1 / 34, hand_chance: 1 / 34 },
+        { base_card_id: 10124110, name: "Albert, Sable de Levin", cost: 5, copies_left: 3, draw_chance: 3 / 34, hand_chance: 3 / 34 },
+        { base_card_id: 10123140, name: "Amalia, Paladina Aceroluz", cost: 8, copies_left: 2, draw_chance: 2 / 34, hand_chance: 2 / 34 },
       ],
     },
+    plans: [
+      { cards: [{ base_card_id: 10103110, name: "Phildau, Guardia Leonino", cost: 2, known: true, hand_chance: null }], play_points: 2, chance: 1, edge: 0.14 },
+      {
+        cards: [
+          { base_card_id: 10022110, name: "Cochera Real", cost: 1, known: false, hand_chance: 2 / 34 },
+          { base_card_id: 10103110, name: "Phildau, Guardia Leonino", cost: 2, known: true, hand_chance: null },
+        ],
+        play_points: 3,
+        chance: 2 / 34,
+        edge: 0.04,
+      },
+    ],
   },
 };
 
@@ -95,11 +114,12 @@ describe("LiveBoardPanel", () => {
     expect(within(mine).getByRole("list", { name: "Tu campo" })).toHaveTextContent("Seguidor 1/?");
   });
 
-  it("says what the opponent tends to play on their next turn, and what they already played", () => {
+  it("says what the opponent tends to play in the phase of their next turn, and what they already played", () => {
     render(<LiveBoardPanel board={board} />);
 
     const opponent = screen.getByRole("region", { name: "El Rival en su Turno 2" });
-    expect(opponent).toHaveTextContent("Dragoncraft · 24 Partidas");
+    expect(within(opponent).getByRole("heading")).toHaveTextContent("El Rival en su Turno 2 · temprano (T1–3) · 2 PP");
+    expect(opponent).toHaveTextContent("Dragoncraft · 24 de 24 Partidas llegaron a T1–3");
     const [otohime, pyromorph] = within(opponent).getAllByRole("listitem");
     expect(otohime).toHaveTextContent("75 %");
     expect(otohime).toHaveTextContent("18 de 24");
@@ -109,30 +129,61 @@ describe("LiveBoardPanel", () => {
     expect(pyromorph).not.toHaveTextContent("▲");
   });
 
-  it("shows the cards I know I hold, each with what to do this turn and the numbers behind it", () => {
+  it("shows the cards I know I hold, each with a symbol for this turn and the numbers behind it in its tooltip", () => {
     render(<LiveBoardPanel board={board} />);
 
     const mine = screen.getByRole("region", { name: "Tu mano en tu Turno 3" });
     const [phildau, albert] = within(within(mine).getByRole("list", { name: "Sabes que tienes" })).getAllByRole("listitem");
     expect(phildau).toHaveTextContent("Phildau, Guardia Leonino ×2");
-    expect(phildau).toHaveTextContent("Juégala");
-    expect(phildau).toHaveTextContent("Jugada en tu Turno 3 ganaste 15 de 20 (75 %) · Normalmente 55 %");
+    expect(within(phildau).getByText("✓")).toBeInTheDocument();
+    expect(phildau).toHaveTextContent("15 de 20 · 75 %");
+    expect(phildau).toHaveAttribute("title", "Juégala. Jugada en T1–3 ganaste 15 de 20 (75 %) · Normalmente 55 %. Diferencia notable");
+    expect(within(phildau).getByRole("meter")).toHaveAccessibleName("20 de 20 Partidas para estar seguro");
     expect(phildau).toHaveClass("is-play");
-    expect(albert).toHaveTextContent("Sin datos claros");
-    expect(albert).toHaveTextContent("Nunca la jugaste en tu Turno 3");
-    expect(mine).toHaveTextContent("Tus robos normales todavía no se detectan");
+    expect(within(albert).getByText("?")).toBeInTheDocument();
+    expect(albert).toHaveTextContent("nunca en T1–3");
+    expect(within(mine).getByText(/Y 1 Carta que robaste/)).toHaveAttribute("title", expect.stringContaining("Tus robos normales todavía no se detectan"));
   });
 
-  it("lists the rest of my list I can pay this turn as cards I may have drawn", () => {
+  it("lists the cards I can pay this turn, the likeliest in my hand first, each with the chance I hold one", () => {
     render(<LiveBoardPanel board={board} />);
 
-    const drawn = within(screen.getByRole("region", { name: "Tu mano en tu Turno 3" })).getByRole("list", {
-      name: "Puede que la hayas robado",
+    const payable = within(screen.getByRole("region", { name: "Tu mano en tu Turno 3" })).getByRole("list", {
+      name: "Puedes pagar este Turno",
     });
-    const cochera = within(drawn).getByRole("listitem");
+    const [bandera, cochera] = within(payable).getAllByRole("listitem");
+    expect(bandera).toHaveTextContent("Bandera Real");
+    expect(bandera).toHaveTextContent("9 %en mano");
     expect(cochera).toHaveTextContent("Cochera Real");
-    expect(cochera).toHaveTextContent("Mejor guárdala");
-    expect(cochera).toHaveTextContent("Pocas Partidas");
+    expect(cochera).toHaveTextContent("6 %en mano");
+    expect(within(cochera).getByText("‖")).toHaveClass("is-lean");
+    expect(cochera).toHaveAttribute("title", expect.stringContaining("Mejor guárdala"));
+    expect(cochera).toHaveAttribute("title", expect.stringContaining("Próximo robo 6 %"));
+  });
+
+  it("folds the dearer cards of my deck, each with the chance I hold one", () => {
+    render(<LiveBoardPanel board={board} />);
+
+    const mine = screen.getByRole("region", { name: "Tu mano en tu Turno 3" });
+    const dearer = within(mine).getByRole("group", { name: "Más caras" });
+    expect(dearer.tagName).toBe("DETAILS");
+    expect(dearer).not.toHaveAttribute("open");
+    expect(within(dearer).getAllByRole("listitem", { hidden: true }).map((item) => item.textContent)).toEqual([
+      "5Albert, Sable de Levin ×39 %en mano",
+      "8Amalia, Paladina Aceroluz ×26 %en mano",
+    ]);
+  });
+
+  it("plans what to play with my play points, with the chance I hold a card I may not have", () => {
+    render(<LiveBoardPanel board={board} />);
+
+    const plans = within(within(screen.getByRole("region", { name: "Tu mano en tu Turno 3" })).getByRole("list", { name: "Plan de PP" })).getAllByRole("listitem");
+    expect(plans.map((plan) => plan.textContent)).toEqual([
+      "2Phildau, Guardia Leonino2 de 3 PP",
+      "1Cochera Real2Phildau, Guardia Leonino3 de 3 PPsi la tienes · 6 %",
+    ]);
+    expect(within(plans[1]).getByText("Cochera Real").closest(".plan-card")).toHaveClass("is-maybe");
+    expect(plans[0]).toHaveAttribute("title", expect.stringContaining("+14 puntos"));
   });
 
   it("counts the extra play point when I go second", () => {
@@ -141,22 +192,33 @@ describe("LiveBoardPanel", () => {
     expect(screen.getByRole("heading", { name: "Tu mano en tu Turno 3 · 3 PP + 1 extra" })).toBeInTheDocument();
   });
 
-  it("shows what is left in my deck by cost, with the chance of drawing each card next", () => {
+  it("leaves my deck out of the board: it goes beside the turn log", () => {
     render(<LiveBoardPanel board={board} />);
 
+    expect(screen.queryByRole("region", { name: "Tu Mazo" })).not.toBeInTheDocument();
+  });
+
+  it("shows what is left in my deck, cheapest first, with the chance of drawing each card next", () => {
+    render(<DeckPanel board={board} />);
+
     const deck = screen.getByRole("region", { name: "Tu Mazo" });
-    expect(deck).toHaveTextContent("33 Cartas en el Mazo");
-    expect(deck).toHaveTextContent("1 desconocida en tu mano");
-    expect(deck).toHaveTextContent("Aproximado");
-    const three = within(deck).getByRole("group", { name: "Coste 3" });
-    expect(three).toHaveClass("is-this-turn");
-    expect(three).toHaveTextContent("Phildau, Guardia Leonino ×1 · 3 %");
-    expect(within(deck).getByRole("group", { name: "Coste 5" })).toHaveTextContent("Albert, Sable de Levin ×3 · 9 %");
+    expect(deck).toHaveTextContent("33 en el Mazo · 1 desconocida en tu mano");
+    expect(within(deck).getByText(/33 en el Mazo/)).toHaveAttribute("title", expect.stringContaining("Aproximado"));
+    const cards = within(within(deck).getByRole("list", { name: "Cartas en tu Mazo" })).getAllByRole("listitem");
+    expect(cards.map((card) => card.textContent)).toEqual([
+      "1Cochera Real×26 %",
+      "2Bandera Real×39 %",
+      "3Phildau, Guardia Leonino×13 %",
+      "5Albert, Sable de Levin×39 %",
+      "8Amalia, Paladina Aceroluz×26 %",
+    ]);
+    expect(cards[2]).toHaveClass("is-this-turn");
+    expect(cards.map(artOf)).toContain("/api/cards/10124110/art?v=2");
   });
 
   it("says when effects drew cards and which cards were played more times than my list holds", () => {
     const messy = { ...board, mine: { ...board.mine, deck: { ...board.mine.deck, effect_draws: 2, over_copies: ["Sylvia, Ejecutora del Jardín"] } } };
-    render(<LiveBoardPanel board={messy} />);
+    render(<DeckPanel board={messy} />);
 
     const deck = screen.getByRole("region", { name: "Tu Mazo" });
     expect(deck).toHaveTextContent("2 robos por efectos");
@@ -165,7 +227,7 @@ describe("LiveBoardPanel", () => {
 
   it("says how many cards of my list have no data on their effects", () => {
     const partial = { ...board, mine: { ...board.mine, deck: { ...board.mine.deck, without_effects: ["Albert, Sable de Levin", "Amalia, Paladina Aceroluz"] } } };
-    render(<LiveBoardPanel board={partial} />);
+    render(<DeckPanel board={partial} />);
 
     const note = within(screen.getByRole("region", { name: "Tu Mazo" })).getByText(/2 Cartas de tu Lista sin datos de efectos/);
     expect(note).toHaveAttribute("title", "Albert, Sable de Levin, Amalia, Paladina Aceroluz");
@@ -187,8 +249,8 @@ describe("LiveBoardPanel", () => {
     const early: LiveBoard = {
       ...board,
       field: null,
-      opponent: { opponent_class_id: null, tag: null, turn_number: 1, matches: group(0, 0), plays: [] },
-      mine: { turn_number: 1, play_points: 1, extra_play_point: false, mulligan_known: true, hand: [], playable: [], deck: { total: 40, draws: 0, effect_draws: 0, in_deck: 36, unknown_in_hand: 0, over_copies: [], without_effects: [], cards: [] } },
+      opponent: { opponent_class_id: null, tag: null, turn_number: 1, phase: "early", play_points: 1, matches: group(0, 0), reached: 0, plays: [] },
+      mine: { turn_number: 1, phase: "early", play_points: 1, extra_play_point: false, mulligan_known: true, hand: [], playable: [], deck: { total: 40, draws: 0, effect_draws: 0, in_deck: 36, unknown_in_hand: 0, over_copies: [], without_effects: [], cards: [] } , plans: [] },
     };
     render(<LiveBoardPanel board={early} />);
 
@@ -198,21 +260,17 @@ describe("LiveBoardPanel", () => {
   });
 
   it("marks few matches against the class", () => {
-    render(<LiveBoardPanel board={{ ...board, opponent: { ...board.opponent, matches: group(4, 2) } }} />);
+    render(<LiveBoardPanel board={{ ...board, opponent: { ...board.opponent, matches: group(4, 2), reached: 4 } }} />);
 
     expect(within(screen.getByRole("region", { name: "El Rival en su Turno 2" })).getByText("Pocos datos")).toBeInTheDocument();
   });
 
-  it("shows the art of the cards in my hand, in my deck and of what the opponent tends to play", () => {
+  it("shows the art of the cards in my hand and of what the opponent tends to play", () => {
     render(<LiveBoardPanel board={board} />);
 
     const mine = screen.getByRole("region", { name: "Tu mano en tu Turno 3" });
     expect(within(within(mine).getByRole("list", { name: "Sabes que tienes" })).getAllByRole("listitem").map(artOf)).toEqual([
       "/api/cards/10103110/art?v=2",
-      "/api/cards/10124110/art?v=2",
-    ]);
-    const deck = screen.getByRole("region", { name: "Tu Mazo" });
-    expect(within(within(deck).getByRole("group", { name: "Coste 5" })).getAllByRole("listitem").map(artOf)).toEqual([
       "/api/cards/10124110/art?v=2",
     ]);
     expect(artOf(screen.getByTitle(/^Abanico de Otohime:/))).toBe("/api/cards/10143210/art?v=2");

@@ -197,3 +197,19 @@ def test_a_generated_card_is_compared_with_the_decks_it_was_played_with(client, 
 
     assert counts(token["deck"]) == (2, 1)
     assert token["played_vs_deck"]["vs_deck"] == "above"
+
+
+def by_phase(card):
+    return {entry["phase"]: counts(entry) for entry in card["by_phase"]}
+
+
+def test_winrate_by_the_phase_a_card_was_played_counting_a_match_once_per_phase(client, deck_list_id):
+    play(client, deck_list_id, "win", [(2, PHILDAU), (3, PHILDAU)])  # early twice: counts once
+    play(client, deck_list_id, "loss", [(2, PHILDAU), (5, PHILDAU)])
+    play(client, deck_list_id, "win", [(9, PHILDAU)])
+
+    phildau = card_stats(client)[PHILDAU]
+
+    assert by_phase(phildau) == {"early": (2, 1), "mid": (1, 0), "late": (1, 1)}
+    assert [entry["phase"] for entry in phildau["by_phase"]] == ["early", "mid", "late"]
+    assert phildau["by_phase"][0]["versus"]["adjusted"] is not None

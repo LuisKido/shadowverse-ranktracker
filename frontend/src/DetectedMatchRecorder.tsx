@@ -5,7 +5,7 @@ import { CardPicker, type PickerCard } from "./CardPicker";
 import { classSlug } from "./classes";
 import { ClosePanel } from "./ClosePanel";
 import { cardPool, DETECTED_EVENT_KINDS, TurnLog, turnLabel } from "./MatchRecorder";
-import { LiveBoardPanel } from "./LiveBoard";
+import { DeckPanel, LiveBoardPanel } from "./LiveBoard";
 import { describeError } from "./MatchScreen";
 import { OpponentTags } from "./OpponentTags";
 
@@ -189,6 +189,7 @@ export function DetectedMatchRecorder({ api, match, onChange, onClosed, onEditMu
         <button type="button" className="button ghost block" onClick={onEditMulligan}>
           {match.mulligan ? "✓ Mulligan registrado · editar" : "Registrar Mulligan"}
         </button>
+        {board && <DeckPanel board={board} />}
         <TurnLog match={match} warnings={eventWarnings} onRemove={remove} />
         <OpponentTags api={api} match={match} onChange={onChange} />
         <ClosePanel api={api} match={match} onChange={onChange} onClosed={onClosed} run={run} />

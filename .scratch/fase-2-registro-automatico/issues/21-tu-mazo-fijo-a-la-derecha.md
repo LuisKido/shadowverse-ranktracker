@@ -4,7 +4,7 @@
 
 **Blocked by:** —
 
-**Status:** needs-triage
+**Status:** hecho en el ticket 24
 
 ## Pedido de Luis (2026-12-09)
 
@@ -18,6 +18,6 @@
 
 ## Criterios de aceptación
 
-- [ ] Con una Partida en curso, Tu Mazo se ve a la derecha del tablero y del registro de Turnos.
-- [ ] Muestra cada Carta que queda, con sus copias y su probabilidad de robo, como hoy.
-- [ ] Tests de vitest del layout (roles y orden), con la verificación en el navegador.
+- [x] Con una Partida en curso, Tu Mazo se ve a la derecha del tablero y del registro de Turnos.
+- [x] Muestra cada Carta que queda, con sus copias y su probabilidad de robo, como hoy.
+- [x] Tests de vitest del layout (roles y orden), con la verificación en el navegador.

@@ -121,3 +121,17 @@ def test_my_winrate_against_each_opponent_tag_most_played_first(client, deck_lis
     by_tag = client.get("/api/stats/winrate").json()["by_opponent_tag"]
 
     assert [(entry["tag"], counts(entry)) for entry in by_tag] == [("Dragon rampa", (3, 1)), ("Control", (2, 1))]
+
+
+def test_the_opponents_cards_by_phase_with_the_matches_where_they_reached_each_phase(client, deck_list_id):
+    rival(client, deck_list_id, "win", plays=[(2, OTOHIME_FAN), (3, OTOHIME_FAN), (7, PYROMORPH)])
+    rival(client, deck_list_id, "loss", plays=[(5, OTOHIME_FAN)])
+    rival(client, deck_list_id, "win", plays=[(1, PYROMORPH)])
+
+    dragon = opponent_cards(client)[DRAGONCRAFT]
+
+    assert {entry["phase"]: entry["n"] for entry in dragon["reached"]} == {"early": 3, "mid": 2, "late": 1}
+    otohime = cards_of(dragon)[OTOHIME_FAN]
+    assert {entry["phase"]: counts(entry) for entry in otohime["by_phase"]} == {"early": (1, 1), "mid": (1, 0)}
+    pyromorph = cards_of(dragon)[PYROMORPH]
+    assert {entry["phase"]: counts(entry) for entry in pyromorph["by_phase"]} == {"early": (1, 1), "late": (1, 1)}

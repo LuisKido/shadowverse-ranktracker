@@ -1,7 +1,8 @@
-import type { LiveBoard, LiveBoardFollower, MyCardOnTurn, VersusDeck } from "./api";
+import type { DeckCard, LiveBoard, LiveBoardFollower, MyCardOnTurn, Phase, PlayPlan, VersusDeck } from "./api";
 import { className } from "./classes";
 import { CardArt } from "./CardArt";
 import { percent } from "./labels";
+import { DataMeter, SuggestionSymbol } from "./Suggestion";
 
 /** Fewer matches against the class than this: the opponent's plays are a small sample. */
 const FEW_MATCHES = 10;
@@ -10,11 +11,19 @@ const STALE_SECONDS = 10;
 
 const ARROW = { above: "▲", below: "▼" } as const;
 
+/** The phases of a match (ticket 25 of phase 2): each player's own turns. */
+const PHASE: Record<Phase, { name: string; turns: string }> = {
+  early: { name: "temprano", turns: "T1–3" },
+  mid: { name: "medio", turns: "T4–6" },
+  late: { name: "tarde", turns: "T7+" },
+};
+
 /**
  * The coach's board during a detected match (ticket 12 of phase 2): both leaders and the
  * field as live reads them ("?" where a number was not read, never a guess), what this
  * opponent tends to play on their next turn in my history, and my cards whose play on my
  * turn goes notably with winning or losing. It informs; the game is played in the game.
+ * My deck (DeckPanel) goes beside the turn log, not here.
  */
 export function LiveBoardPanel({ board }: { board: LiveBoard }) {
   return (
@@ -24,7 +33,6 @@ export function LiveBoardPanel({ board }: { board: LiveBoard }) {
         <OpponentPanel board={board} />
         <MinePanel board={board} />
       </div>
-      <DeckPanel board={board} />
     </div>
   );
 }
@@ -117,27 +125,35 @@ function OpponentPanel({ board }: { board: LiveBoard }) {
   const { opponent } = board;
   const title = `El Rival en su Turno ${opponent.turn_number}`;
   const known = opponent.opponent_class_id !== null;
+  const { name, turns } = PHASE[opponent.phase];
   return (
     <section className="panel live-opponent" aria-label={title}>
-      <h3>{title}</h3>
+      <h3>
+        {title}{" "}
+        <span className="muted">
+          · {name} ({turns}) · {opponent.play_points} PP
+        </span>
+      </h3>
       {!known ? (
         <p className="muted">Esperando la primera Carta del Rival para saber su Clase.</p>
       ) : (
         <>
           <p className="muted">
             {className(opponent.opponent_class_id!)}
-            {opponent.tag && ` · ${opponent.tag}`} · {opponent.matches.n} Partidas
-            {opponent.matches.n > 0 && opponent.matches.n < FEW_MATCHES && <span className="badge is-small">Pocos datos</span>}
+            {opponent.tag && ` · ${opponent.tag}`} · {opponent.reached} de {opponent.matches.n} Partidas llegaron a {turns}
+            {opponent.reached > 0 && opponent.reached < FEW_MATCHES && <span className="badge is-small">Pocos datos</span>}
           </p>
           {opponent.matches.n === 0 ? (
             <p className="muted">Todavía no tienes Partidas contra esta Clase.</p>
           ) : opponent.plays.length === 0 ? (
-            <p className="muted">En tus Partidas, el Rival no jugó nada registrado en su Turno {opponent.turn_number}.</p>
+            <p className="muted">
+              En tus Partidas, el Rival no jugó en {turns} nada registrado que pueda pagar con {opponent.play_points} PP.
+            </p>
           ) : (
             <ul className="live-list">
               {opponent.plays.map((play) => {
                 const label =
-                  `${play.name}: la jugó en su Turno ${opponent.turn_number} en ${play.seen_on_turn} de ${opponent.matches.n} Partidas; ` +
+                  `${play.name}: la jugó en ${turns} en ${play.seen_in_phase} de las ${opponent.reached} Partidas que llegaron; ` +
                   `tu winrate entonces ${play.winrate.winrate === null ? "sin datos" : percent(play.winrate.winrate)}`;
                 return (
                   <li key={play.base_card_id} title={label} className={play.played_this_match ? "is-played" : undefined}>
@@ -150,7 +166,7 @@ function OpponentPanel({ board }: { board: LiveBoard }) {
                     <span className="live-list-number">
                       <strong>{percent(play.share)}</strong>
                       <span className="muted cell-sample">
-                        {play.seen_on_turn} de {opponent.matches.n}
+                        {play.seen_in_phase} de {opponent.reached}
                       </span>
                     </span>
                   </li>
@@ -164,7 +180,7 @@ function OpponentPanel({ board }: { board: LiveBoard }) {
   );
 }
 
-/** What to do with a card of mine this turn, in a word or two. */
+/** What to do with a card of mine this turn, in a word or two (for its tooltip). */
 const PLAY_VERDICT: Record<MyCardOnTurn["suggestion"], string> = {
   play: "Juégala",
   hold: "Mejor guárdala",
@@ -172,6 +188,15 @@ const PLAY_VERDICT: Record<MyCardOnTurn["suggestion"], string> = {
   lean_hold: "Mejor guárdala",
   no_difference: "Da igual",
   few_data: "Sin datos claros",
+};
+/** What to do with a card of mine this turn, at a glance. */
+const PLAY_SYMBOL: Record<MyCardOnTurn["suggestion"], string> = {
+  play: "✓",
+  hold: "‖",
+  lean_play: "✓",
+  lean_hold: "‖",
+  no_difference: "=",
+  few_data: "?",
 };
 const PLAY_CONFIDENCE: Record<MyCardOnTurn["suggestion"], string> = {
   play: "Diferencia notable",
@@ -182,16 +207,26 @@ const PLAY_CONFIDENCE: Record<MyCardOnTurn["suggestion"], string> = {
   few_data: "Pocas Partidas: decide tú",
 };
 
+function chance(value: number | null | undefined): string {
+  return value == null ? "—" : percent(value);
+}
+
 /**
- * My hand on my turn: what I know I hold (the hand after the mulligan, plus the cards
- * added to it, minus the ones played: ordinary draws are not detected yet), and the rest
- * of my list I can pay this turn, which I may have drawn. Each card says whether playing
- * it on this turn went with winning, against my winrate with decks that carry it.
+ * My hand on my turn, compact like the live mulligan: what I know I hold (the hand after
+ * the mulligan, plus the cards added to it, minus the ones played: ordinary draws are not
+ * detected yet), the cards of my deck I can pay this turn, the likeliest in my hand first,
+ * and folded, the dearer ones. Each card I can pay says how likely I hold one among the
+ * unknown cards in my hand (ticket 24 of phase 2) and whether playing it on this turn
+ * went with winning; the sentences behind the symbols are in the tooltips.
  */
 function MinePanel({ board }: { board: LiveBoard }) {
   const { mine } = board;
   const turn = mine.turn_number;
   const title = `Tu mano en tu Turno ${turn}`;
+  const unknown = mine.deck.unknown_in_hand;
+  const payable = [...mine.playable].sort((a, b) => (b.hand_chance ?? 0) - (a.hand_chance ?? 0));
+  const dearer = mine.deck.cards.filter((card) => card.cost > mine.play_points);
+  const phase = PHASE[mine.phase].turns;
   return (
     <section className="panel live-mine" aria-label={title}>
       <h3>
@@ -200,6 +235,16 @@ function MinePanel({ board }: { board: LiveBoard }) {
           · {mine.extra_play_point ? `${mine.play_points - 1} PP + 1 extra` : `${mine.play_points} PP`}
         </span>
       </h3>
+      {mine.plans.length > 0 && (
+        <>
+          <h4 className="live-subtitle">Plan de PP</h4>
+          <ul className="live-plans" aria-label="Plan de PP">
+            {mine.plans.map((plan, index) => (
+              <Plan key={index} plan={plan} playPoints={mine.play_points} phase={phase} />
+            ))}
+          </ul>
+        </>
+      )}
       <h4 className="live-subtitle">Sabes que tienes</h4>
       {!mine.mulligan_known && (
         <p className="muted">Sin Mulligan registrado: solo ves las Cartas que te llegaron por efectos. Regístralo para ver tu mano.</p>
@@ -209,74 +254,148 @@ function MinePanel({ board }: { board: LiveBoard }) {
       ) : (
         <ul className="live-list live-hand" aria-label="Sabes que tienes">
           {mine.hand.map((card) => (
-            <MyCard key={card.base_card_id} card={card} turn={turn} />
+            <MyCard key={card.base_card_id} card={card} phase={phase} />
           ))}
         </ul>
       )}
-      {mine.deck.unknown_in_hand > 0 && (
-        <p className="live-unknown">
-          {mine.deck.unknown_in_hand === 1
-            ? "Y 1 Carta que robaste y no sabes cuál."
-            : `Y ${mine.deck.unknown_in_hand} Cartas que robaste y no sabes cuáles.`}
+      {unknown > 0 && (
+        <p className="live-unknown" title="Tus robos normales todavía no se detectan: lo que robaste puede estar abajo, con la probabilidad de que lo tengas.">
+          {unknown === 1 ? "Y 1 Carta que robaste y no sabes cuál." : `Y ${unknown} Cartas que robaste y no sabes cuáles.`}
         </p>
       )}
-      <p className="muted live-note">Tus robos normales todavía no se detectan: lo que robaste puede estar abajo.</p>
-      {mine.playable.length > 0 && (
+      {payable.length > 0 && (
         <>
-          <h4 className="live-subtitle">Puede que la hayas robado</h4>
-          <ul className="live-list live-drawn" aria-label="Puede que la hayas robado">
-            {mine.playable.map((card) => (
-              <MyCard key={card.base_card_id} card={card} turn={turn} compact />
+          <h4 className="live-subtitle">Puedes pagar este Turno</h4>
+          <ul className="live-list live-drawn" aria-label="Puedes pagar este Turno">
+            {payable.map((card) => (
+              <MyCard key={card.base_card_id} card={card} phase={phase} mayHold />
             ))}
           </ul>
         </>
+      )}
+      {dearer.length > 0 && (
+        <details className="live-dearer" aria-label="Más caras">
+          <summary>Más caras ({dearer.length})</summary>
+          <ul className="live-list live-dearer-list">
+            {dearer.map((card) => (
+              <DearerCard key={card.base_card_id} card={card} />
+            ))}
+          </ul>
+        </details>
       )}
     </section>
   );
 }
 
-function MyCard({ card, turn, compact = false }: { card: MyCardOnTurn; turn: number; compact?: boolean }) {
-  const onTurn = card.on_turn;
+/** The chance of holding the card among the unknown cards in my hand. */
+function HandChance({ value }: { value: number | null | undefined }) {
+  return (
+    <span className="live-chance">
+      <strong>{chance(value)}</strong>
+      <span className="muted">en mano</span>
+    </span>
+  );
+}
+
+/** mayHold: a card of my deck I can pay, not one I know I hold. */
+function MyCard({ card, phase, mayHold = false }: { card: MyCardOnTurn; phase: string; mayHold?: boolean }) {
+  const onTurn = card.in_phase;
+  const known = !mayHold;
   const numbers =
     onTurn === null || onTurn.winrate === null
-      ? `Nunca la jugaste en tu Turno ${turn}`
-      : `Jugada en tu Turno ${turn} ganaste ${onTurn.wins} de ${onTurn.n} (${percent(onTurn.winrate)})` +
+      ? `Nunca la jugaste en ${phase}`
+      : `Jugada en ${phase} ganaste ${onTurn.wins} de ${onTurn.n} (${percent(onTurn.winrate)})` +
         (card.deck?.winrate != null ? ` · Normalmente ${percent(card.deck.winrate)}` : "");
+  const title =
+    `${PLAY_VERDICT[card.suggestion]}. ${numbers}. ${PLAY_CONFIDENCE[card.suggestion]}` +
+    (known ? "" : `. En tu mano ${chance(card.hand_chance)} · Próximo robo ${chance(card.draw_chance)}`);
+  const kind = card.suggestion.replace("lean_", "").replace("_", "-");
   return (
-    <li className={`live-my-card is-${card.suggestion.replace("_", "-")}${compact ? " is-compact" : ""}`} title={numbers}>
+    <li className={`live-my-card is-${card.suggestion.replace("_", "-")}`} title={title}>
       <span className="card-cost">{card.cost}</span>
       <CardArt cardId={card.base_card_id} />
       <span className="live-list-name">
         {card.name}
-        {!compact && card.copies > 1 && ` ×${card.copies}`}
-        <span className="muted cell-sample">{numbers}</span>
+        {known && card.copies > 1 && ` ×${card.copies}`}
       </span>
-      <span className="live-verdict">
-        <strong>{PLAY_VERDICT[card.suggestion]}</strong>
-        <span className="muted cell-sample">{PLAY_CONFIDENCE[card.suggestion]}</span>
+      {!known && <HandChance value={card.hand_chance} />}
+      <span className="live-side-body">
+        <SuggestionSymbol symbol={PLAY_SYMBOL[card.suggestion]} kind={kind} lean={card.suggestion.startsWith("lean_")} />
+        <span className="live-side-numbers">
+          {onTurn === null || onTurn.winrate === null ? (
+            <span className="muted">nunca en {phase}</span>
+          ) : (
+            <span>
+              {onTurn.wins} de {onTurn.n} · {percent(onTurn.winrate)}
+            </span>
+          )}
+          <DataMeter matches={onTurn?.n ?? 0} />
+        </span>
       </span>
     </li>
   );
 }
 
+/** Cards to play together this turn; a card I may not hold is dashed, with its chance. */
+function Plan({ plan, playPoints, phase }: { plan: PlayPlan; playPoints: number; phase: string }) {
+  const edge = Math.round(plan.edge * 100);
+  const title =
+    `Usa ${plan.play_points} de ${playPoints} PP. ` +
+    (edge === 0 ? `Sin ventaja conocida en ${phase}` : `Ventaja en ${phase}: ${edge > 0 ? "+" : ""}${edge} puntos sobre lo normal`) +
+    ". Solo cuenta el coste base y los lugares libres de tu campo.";
+  return (
+    <li className={`live-plan${plan.chance < 1 ? " is-maybe" : ""}`} title={title}>
+      <span className="live-plan-cards">
+        {plan.cards.map((card, index) => (
+          <span key={index} className={`plan-card${card.known ? "" : " is-maybe"}`}>
+            <span className="card-cost">{card.cost}</span>
+            <CardArt cardId={card.base_card_id} />
+            <span>{card.name}</span>
+          </span>
+        ))}
+      </span>
+      <span className="live-plan-numbers">
+        <strong>
+          {plan.play_points} de {playPoints} PP
+        </strong>
+        {plan.chance < 1 && <span className="muted">si la tienes · {percent(plan.chance)}</span>}
+      </span>
+    </li>
+  );
+}
+
+function DearerCard({ card }: { card: DeckCard }) {
+  return (
+    <li title={`En tu mano ${chance(card.hand_chance)} · Próximo robo ${chance(card.draw_chance)}`}>
+      <span className="card-cost">{card.cost}</span>
+      <CardArt cardId={card.base_card_id} />
+      <span className="live-list-name">
+        {card.name} ×{card.copies_left}
+      </span>
+      <HandChance value={card.hand_chance} />
+    </li>
+  );
+}
+
 /**
- * My deck as far as the record shows (ticket 13 of phase 2): the copies not seen,
- * by cost, each with the chance of drawing one next, with the cost I can pay this turn
- * highlighted. Draws by effects are only noticed when what they drew is played, so the
- * numbers are approximate; plays beyond a card's copies are named and not counted.
+ * My deck as far as the record shows (tickets 13 and 21 of phase 2), beside the turn log:
+ * the copies not seen, cheapest first, each with the chance of drawing one next, the cost
+ * I can pay this turn highlighted. Draws by effects are only noticed when what they drew
+ * is played, so the numbers are approximate (said in the tooltip); plays beyond a card's
+ * copies are named and not counted.
  */
-function DeckPanel({ board }: { board: LiveBoard }) {
+export function DeckPanel({ board }: { board: LiveBoard }) {
   const { deck } = board.mine;
   const thisTurn = board.mine.play_points - (board.mine.extra_play_point ? 1 : 0);
-  const costs = [...new Set(deck.cards.map((card) => card.cost))].sort((a, b) => a - b);
+  const approximate =
+    `${deck.draws} ${deck.draws === 1 ? "robo" : "robos"} de Turno. Aproximado: los robos por efectos solo se notan ` +
+    "cuando juegas lo que robaste. El % es el de robarla en tu próximo robo.";
   return (
     <section className="panel live-deck" aria-labelledby="live-deck-title">
       <h3 id="live-deck-title">Tu Mazo</h3>
-      <p className="muted">
-        {deck.in_deck} Cartas en el Mazo · {deck.unknown_in_hand} {deck.unknown_in_hand === 1 ? "desconocida" : "desconocidas"} en tu mano
-        · {deck.draws} {deck.draws === 1 ? "robo" : "robos"}
-        {deck.effect_draws > 0 && ` + ${deck.effect_draws} ${deck.effect_draws === 1 ? "robo" : "robos"} por efectos`}. Aproximado: los
-        robos por efectos solo se notan cuando juegas lo que robaste.
+      <p className="muted live-deck-summary" title={approximate}>
+        {deck.in_deck} en el Mazo · {deck.unknown_in_hand} {deck.unknown_in_hand === 1 ? "desconocida" : "desconocidas"} en tu mano
+        {deck.effect_draws > 0 && ` · ${deck.effect_draws} ${deck.effect_draws === 1 ? "robo" : "robos"} por efectos`}
       </p>
       {deck.without_effects.length > 0 && (
         <p className="muted live-note" title={deck.without_effects.join(", ")}>
@@ -290,28 +409,17 @@ function DeckPanel({ board }: { board: LiveBoard }) {
           de más no cuentan (puede ser una Fusión u otro efecto que la muestra en grande).
         </p>
       )}
-      <div className="live-deck-costs">
-        {costs.map((cost) => (
-          <div
-            key={cost}
-            role="group"
-            aria-label={`Coste ${cost}`}
-            className={`live-deck-cost${cost === thisTurn ? " is-this-turn" : ""}`}
-          >
-            <span className="card-cost">{cost}</span>
-            <ul>
-              {deck.cards
-                .filter((card) => card.cost === cost)
-                .map((card) => (
-                  <li key={card.base_card_id}>
-                    <CardArt cardId={card.base_card_id} />
-                    {card.name} ×{card.copies_left} · {card.draw_chance === null ? "—" : percent(card.draw_chance)}
-                  </li>
-                ))}
-            </ul>
-          </div>
+      <ul className="live-deck-list" aria-label="Cartas en tu Mazo">
+        {deck.cards.map((card) => (
+          <li key={card.base_card_id} className={card.cost === thisTurn ? "is-this-turn" : undefined}>
+            <span className="card-cost">{card.cost}</span>
+            <CardArt cardId={card.base_card_id} />
+            <span className="live-deck-name">{card.name}</span>
+            <span className="muted">×{card.copies_left}</span>
+            <span className="live-deck-chance">{chance(card.draw_chance)}</span>
+          </li>
         ))}
-      </div>
+      </ul>
     </section>
   );
 }

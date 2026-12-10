@@ -244,12 +244,25 @@ export type MyCardOnTurn = {
   cost: number;
   /** In the hand (known hand), or left in the deck (cards I may have drawn). */
   copies: number;
-  /** Matches where I played it on this turn; null if never. */
-  on_turn: WinrateGroup | null;
+  /** Matches where I played it in this phase of the match; null if never. */
+  in_phase: WinrateGroup | null;
   /** Matches of decks that carry it. */
   deck: WinrateGroup | null;
   adjusted: number | null;
   suggestion: "play" | "hold" | "lean_play" | "lean_hold" | "no_difference" | "few_data";
+  /** For a card I may have drawn, as its deck card says; null for the known hand. */
+  hand_chance: number | null;
+  draw_chance: number | null;
+};
+
+/** A card left in my deck, or among the unknown cards in my hand (tickets 13 and 24 of phase 2). */
+export type DeckCard = {
+  base_card_id: number;
+  name: string;
+  cost: number;
+  copies_left: number;
+  draw_chance: number | null;
+  hand_chance: number | null;
 };
 
 /** The coach's board of the match in progress (ticket 12 of phase 2). */
@@ -269,13 +282,18 @@ export type LiveBoard = {
     tag: string | null;
     /** Their turn being played, or their next one. */
     turn_number: number;
+    phase: Phase;
+    /** The most they can spend on that turn: their likely plays cost no more. */
+    play_points: number;
     matches: WinrateGroup;
-    /** Most frequent on that turn first. */
+    /** Of those matches, the ones where they got to this phase: what the shares are of. */
+    reached: number;
+    /** Most frequent in that phase first. */
     plays: {
       base_card_id: number;
       name: string;
       cost: number;
-      seen_on_turn: number;
+      seen_in_phase: number;
       share: number;
       winrate: WinrateGroup;
       versus: VersusDeck | null;
@@ -285,6 +303,7 @@ export type LiveBoard = {
   mine: {
     /** My turn being played, or my next one. */
     turn_number: number;
+    phase: Phase;
     /** The most I can spend on it, the extra one included. */
     play_points: number;
     /** Whether play_points counts the extra one of the player going second. */
@@ -307,10 +326,28 @@ export type LiveBoard = {
       over_copies: string[];
       /** Cards of the list card_effects.json says nothing about. */
       without_effects: string[];
-      /** Copies not seen, cheapest first; draw_chance of drawing one next. */
-      cards: { base_card_id: number; name: string; cost: number; copies_left: number; draw_chance: number | null }[];
+      /** Copies not seen, cheapest first; draw_chance of drawing one next, hand_chance of holding one
+       * among the unknown cards in my hand. */
+      cards: DeckCard[];
     };
+    /** The plan that spends the most play points with the cards I know I hold, then up to two that
+     * spend more with one card I may hold (ticket 25 of phase 2). */
+    plans: PlayPlan[];
   };
+};
+
+/** A phase of the match, counted per player: early is turns 1–3, mid 4–6, late 7 onwards. */
+export type Phase = "early" | "mid" | "late";
+
+/** Cards to play together this turn, within my play points and the free places on my field. */
+export type PlayPlan = {
+  /** Cheapest first; known: in the hand I know I hold, otherwise a card I may hold. */
+  cards: { base_card_id: number; name: string; cost: number; known: boolean; hand_chance: number | null }[];
+  play_points: number;
+  /** 1 with the cards I know I hold; otherwise the chance I hold its one unknown card. */
+  chance: number;
+  /** How much better than usual playing its cards in this phase went, summed. */
+  edge: number;
 };
 
 /** A card's mulligan statistics going first or second, and what they suggest. */

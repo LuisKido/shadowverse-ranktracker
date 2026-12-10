@@ -2,6 +2,8 @@
 as live reads it, what the opponent tends to play on their next turn, and my cards
 that go with winning on my turn."""
 
+import math
+
 import pytest
 
 from ranktracker.card_effects import CardEffects, Effect, Search
@@ -70,11 +72,11 @@ def test_the_field_live_reads_is_on_the_board_until_the_match_closes(client, dec
     assert board(client)["field"] is None  # the last match's field does not carry over
 
 
-def test_the_board_shows_what_the_opponent_tends_to_play_on_their_next_turn(client, deck_list_id):
+def test_the_board_shows_what_the_opponent_tends_to_play_in_the_phase_of_their_next_turn(client, deck_list_id):
     rival(client, deck_list_id, "win", plays=[(2, OTOHIME_FAN), (3, PYROMORPH)])
     rival(client, deck_list_id, "loss", plays=[(2, OTOHIME_FAN), (3, PYROMORPH)])
-    rival(client, deck_list_id, "loss", plays=[(2, OTOHIME_FAN), (2, PYROMORPH)])
-    rival(client, deck_list_id, "win")
+    rival(client, deck_list_id, "loss", plays=[(1, OTOHIME_FAN), (2, PYROMORPH), (5, OTOHIME_FAN)])
+    rival(client, deck_list_id, "win")  # closed before their first turn: never reached a phase
     match = start(client, deck_list_id)
     next_turn(client, match)  # their turn 1
     opponent_plays(client, match, OTOHIME_FAN)
@@ -83,10 +85,35 @@ def test_the_board_shows_what_the_opponent_tends_to_play_on_their_next_turn(clie
 
     opponent = board(client)["opponent"]
 
-    assert (opponent["opponent_class_id"], opponent["turn_number"]) == (DRAGONCRAFT, 2)
-    assert (opponent["matches"]["n"], opponent["tag"]) == (4, None)
-    plays = [(entry["base_card_id"], entry["seen_on_turn"], entry["share"], entry["played_this_match"]) for entry in opponent["plays"]]
-    assert plays == [(OTOHIME_FAN, 3, pytest.approx(0.75), True), (PYROMORPH, 1, pytest.approx(0.25), False)]
+    assert (opponent["opponent_class_id"], opponent["turn_number"], opponent["phase"], opponent["play_points"]) == (DRAGONCRAFT, 2, "early", 3)
+    assert (opponent["matches"]["n"], opponent["reached"], opponent["tag"]) == (4, 3, None)
+    plays = [(entry["base_card_id"], entry["seen_in_phase"], entry["share"], entry["played_this_match"]) for entry in opponent["plays"]]
+    assert plays == [(OTOHIME_FAN, 3, pytest.approx(1.0), True), (PYROMORPH, 3, pytest.approx(1.0), False)]  # cheapest first on a tie
+
+
+def test_the_opponents_likely_plays_are_only_what_they_can_pay(client, deck_list_id):
+    rival(client, deck_list_id, "win", plays=[(1, OTOHIME_FAN), (2, PYROMORPH)])
+    match = start(client, deck_list_id, turn_order="second")  # their turn 1, going first: 1 PP
+    facing_dragoncraft(client, match)
+
+    opponent = board(client)["opponent"]
+
+    assert (opponent["turn_number"], opponent["play_points"]) == (1, 1)
+    assert [entry["base_card_id"] for entry in opponent["plays"]] == [OTOHIME_FAN]  # Pyromorph costs 2
+
+
+def test_late_in_the_match_the_opponents_plays_come_from_every_late_turn(client, deck_list_id):
+    rival(client, deck_list_id, "win", plays=[(7, OTOHIME_FAN)])
+    rival(client, deck_list_id, "loss", plays=[(9, OTOHIME_FAN), (8, PYROMORPH)])
+    match = start(client, deck_list_id)
+    for _ in range(33):
+        next_turn(client, match)  # their turn 17
+    facing_dragoncraft(client, match)
+
+    opponent = board(client)["opponent"]
+
+    assert (opponent["turn_number"], opponent["phase"], opponent["reached"]) == (17, "late", 2)
+    assert [(entry["base_card_id"], entry["seen_in_phase"]) for entry in opponent["plays"]] == [(OTOHIME_FAN, 2), (PYROMORPH, 1)]
 
 
 def test_during_their_turn_the_board_looks_at_that_turn(client, deck_list_id):
@@ -160,10 +187,10 @@ def test_my_known_hand_is_the_mulligan_plus_cards_added_minus_cards_played(clien
     assert mine["mulligan_known"] is True
     assert sorted(card["base_card_id"] for card in mine["hand"]) == sorted([PHILDAU, LANCERA, ALBERT, TOKEN])
     phildau = next(card for card in mine["hand"] if card["base_card_id"] == PHILDAU)
-    assert (phildau["on_turn"]["n"], phildau["on_turn"]["wins"]) == (20, 15)
+    assert (phildau["in_phase"]["n"], phildau["in_phase"]["wins"]) == (20, 15)
     assert phildau["suggestion"] == "play"
     albert = next(card for card in mine["hand"] if card["base_card_id"] == ALBERT)
-    assert (albert["on_turn"], albert["suggestion"]) == (None, "few_data")  # never played on turn 2
+    assert (albert["in_phase"], albert["suggestion"]) == (None, "few_data")  # never played early
 
 
 def test_the_cards_i_may_have_drawn_are_the_rest_of_my_list_i_can_pay_this_turn(client, deck_list_id):
@@ -415,3 +442,129 @@ def test_the_deck_names_the_cards_of_my_list_without_data(effects_client, deck_l
 
     assert "Albert, Sable de Levin" in without
     assert "Cochera Real" not in without
+
+
+def chance_in_hand(unseen, copies, unknown):
+    """At least one of `copies` among `unknown` cards taken from `unseen`, without replacement."""
+    return 1 - math.comb(unseen - copies, unknown) / math.comb(unseen, unknown)
+
+
+def test_each_card_left_says_how_likely_i_hold_one_among_the_unknown_cards_in_my_hand(client, deck_list_id):
+    match = start(client, deck_list_id, turn_order="first")
+    mulligan(client, match, kept=[PHILDAU, COCHERA, LANCERA], returned=[ZIRCONIA], replacements=[ALBERT])
+    for _ in range(6):
+        next_turn(client, match)  # my turn 4: going first, three draws I do not know
+    copies = list_copies(match)
+    unseen = sum(copies.values()) - 4
+
+    deck = board(client)["mine"]["deck"]
+
+    assert deck["unknown_in_hand"] == 3
+    zirconia = deck_card(deck, ZIRCONIA)
+    assert zirconia["hand_chance"] == pytest.approx(chance_in_hand(unseen, copies[ZIRCONIA], 3))
+    assert zirconia["draw_chance"] == pytest.approx(copies[ZIRCONIA] / unseen)
+
+
+def test_with_no_unknown_cards_in_my_hand_i_hold_none_of_the_deck(client, deck_list_id):
+    match = start(client, deck_list_id, turn_order="first")
+    mulligan(client, match, kept=[PHILDAU, COCHERA, LANCERA], returned=[ZIRCONIA], replacements=[ALBERT])  # my turn 1: no draw
+
+    deck = board(client)["mine"]["deck"]
+
+    assert deck["unknown_in_hand"] == 0
+    assert {card["hand_chance"] for card in deck["cards"]} == {0.0}
+
+
+def test_the_cards_i_can_pay_carry_the_chance_i_hold_one_and_of_drawing_one_next(client, deck_list_id):
+    history(client, deck_list_id)
+    match = start(client, deck_list_id, turn_order="first")
+    mulligan(client, match, kept=[PHILDAU, COCHERA, LANCERA], returned=[ZIRCONIA], replacements=[ALBERT])
+    next_turn(client, match)
+    next_turn(client, match)  # my turn 2
+
+    mine = board(client)["mine"]
+
+    assert mine["playable"]
+    for card in mine["playable"]:
+        left = deck_card(mine["deck"], card["base_card_id"])
+        assert (card["hand_chance"], card["draw_chance"]) == (left["hand_chance"], left["draw_chance"])
+    assert {(card["hand_chance"], card["draw_chance"]) for card in mine["hand"]} == {(None, None)}  # known: no chance
+
+
+def test_my_cards_compare_by_the_phase_of_my_turn(client, deck_list_id):
+    history(client, deck_list_id)  # Phildau on my turn 2
+    match = start(client, deck_list_id, turn_order="first")
+    mulligan(client, match, kept=[PHILDAU, COCHERA, LANCERA], returned=[ZIRCONIA], replacements=[ALBERT])
+    for _ in range(4):
+        next_turn(client, match)  # my turn 3: still early
+
+    mine = board(client)["mine"]
+
+    assert mine["phase"] == "early"
+    phildau = next(card for card in mine["hand"] if card["base_card_id"] == PHILDAU)
+    assert (phildau["in_phase"]["n"], phildau["in_phase"]["wins"], phildau["suggestion"]) == (20, 15, "play")
+
+
+def plan_of(plan):
+    return ([card["base_card_id"] for card in plan["cards"]], plan["play_points"])
+
+
+def test_the_pp_plan_spends_the_most_play_points_with_the_cards_i_know_i_hold(client, deck_list_id):
+    history(client, deck_list_id)  # Phildau goes with winning early
+    match = start(client, deck_list_id, turn_order="first")
+    mulligan(client, match, kept=[PHILDAU, COCHERA, LANCERA], returned=[ZIRCONIA], replacements=[ALBERT])
+    next_turn(client, match)
+    next_turn(client, match)  # my turn 2: 2 PP, one card of 2 at most
+
+    plans = board(client)["mine"]["plans"]
+
+    assert [plan_of(plan) for plan in plans] == [([PHILDAU], 2)]  # of the cards of 2, the one that goes with winning
+    assert plans[0]["chance"] == 1.0
+    assert plans[0]["cards"][0]["known"] is True
+
+
+def test_the_pp_plan_combines_cards_to_spend_the_play_points(client, deck_list_id):
+    match = start(client, deck_list_id, turn_order="first")
+    mulligan(client, match, kept=[PHILDAU, COCHERA, LANCERA], returned=[ZIRCONIA], replacements=[ALBERT])
+    for _ in range(6):
+        next_turn(client, match)  # my turn 4: 4 PP
+
+    known = board(client)["mine"]["plans"][0]
+
+    assert known["play_points"] == 4
+    assert len(known["cards"]) == 2 and {card["cost"] for card in known["cards"]} == {2}
+
+
+def test_the_pp_plan_fits_the_free_places_on_my_field(client, deck_list_id):
+    match = start(client, deck_list_id, turn_order="first")
+    mulligan(client, match, kept=[PHILDAU, COCHERA, LANCERA], returned=[ZIRCONIA], replacements=[ALBERT])
+    for _ in range(6):
+        next_turn(client, match)  # my turn 4: 4 PP
+    follower = {"name": None, "attack": 1, "defense": 1}
+    client.put("/api/live/field", json={**FIELD, "me": [follower] * 4})  # one place left
+
+    plans = board(client)["mine"]["plans"]
+
+    assert plan_of(plans[0])[1] == 2  # two followers of 2 do not fit
+    assert all(len(plan["cards"]) == 1 for plan in plans)
+    client.put("/api/live/field", json={**FIELD, "me": [follower] * 5})
+    assert board(client)["mine"]["plans"] == []  # no place for a follower
+
+
+def test_the_pp_plan_may_add_one_card_i_may_hold_when_it_spends_more(client, deck_list_id):
+    match = start(client, deck_list_id, turn_order="first")
+    mulligan(client, match, kept=[PHILDAU, COCHERA, LANCERA], returned=[ZIRCONIA], replacements=[ALBERT])
+    for _ in range(6):
+        next_turn(client, match)  # my turn 4: 4 PP, three cards drawn I do not know
+    client.put("/api/live/field", json={**FIELD, "me": [{"name": None, "attack": 1, "defense": 1}] * 4})
+
+    mine = board(client)["mine"]
+    known, *maybe = mine["plans"]
+
+    assert plan_of(known) == (plan_of(known)[0], 2)
+    assert 1 <= len(maybe) <= 2
+    for plan in maybe:
+        assert plan["play_points"] > 2
+        [card] = [card for card in plan["cards"] if not card["known"]]
+        assert plan["chance"] == pytest.approx(deck_card(mine["deck"], card["base_card_id"])["hand_chance"])
+    assert ZIRCONIA in {card["base_card_id"] for plan in maybe for card in plan["cards"]}  # returned: back in the deck, costs 4

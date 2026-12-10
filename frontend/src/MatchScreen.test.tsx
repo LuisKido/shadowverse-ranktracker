@@ -370,12 +370,31 @@ describe("MatchScreen: a match the detector is recording", () => {
     server.liveBoard({
       match_id: 11,
       field: { opponent_leader: 20, my_leader: 20, opponent: [], me: [], age_seconds: 0 },
-      opponent: { opponent_class_id: null, tag: null, turn_number: 1, matches: { n: 0, wins: 0, winrate: null, ci_low: null, ci_high: null, small_sample: true }, plays: [] },
-      mine: { turn_number: 1, play_points: 1, extra_play_point: false, mulligan_known: false, hand: [], playable: [], deck: { total: 40, draws: 0, effect_draws: 0, in_deck: 36, unknown_in_hand: 0, over_copies: [], without_effects: [], cards: [] } },
+      opponent: { opponent_class_id: null, tag: null, turn_number: 1, phase: "early", play_points: 1, matches: { n: 0, wins: 0, winrate: null, ci_low: null, ci_high: null, small_sample: true }, reached: 0, plays: [] },
+      mine: { turn_number: 1, phase: "early", play_points: 1, extra_play_point: false, mulligan_known: false, hand: [], playable: [], deck: { total: 40, draws: 0, effect_draws: 0, in_deck: 36, unknown_in_hand: 0, over_copies: [], without_effects: [], cards: [] } , plans: [] },
     });
 
     const leaders = await screen.findByRole("region", { name: "Líderes" });
     expect(within(leaders).getByLabelText("Líder del Rival: 20")).toBeInTheDocument();
+  });
+
+  it("puts my deck in the side column, above what was recorded", async () => {
+    const server = fakeMatchServer({ lastUsedDeckListId: 7 });
+    await server.detectorStarts("first");
+    render(<MatchScreen api={server.api} pollMs={POLL_MS} />);
+    await screen.findByRole("heading", { name: "Tu Turno 1" });
+
+    server.liveBoard({
+      match_id: 11,
+      field: null,
+      opponent: { opponent_class_id: null, tag: null, turn_number: 1, phase: "early", play_points: 1, matches: { n: 0, wins: 0, winrate: null, ci_low: null, ci_high: null, small_sample: true }, reached: 0, plays: [] },
+      mine: { turn_number: 1, phase: "early", play_points: 1, extra_play_point: false, mulligan_known: true, hand: [], playable: [], deck: { total: 40, draws: 0, effect_draws: 0, in_deck: 36, unknown_in_hand: 0, over_copies: [], without_effects: [], cards: [{ base_card_id: 10022110, name: "Cochera Real", cost: 1, copies_left: 2, draw_chance: 2 / 36, hand_chance: 0 }] } , plans: [] },
+    });
+
+    const deck = await screen.findByRole("region", { name: "Tu Mazo" });
+    const side = screen.getByRole("complementary");
+    expect(side).toContainElement(deck);
+    expect(deck.compareDocumentPosition(within(side).getByText("Lo registrado")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("does not mark a match recorded by hand as detected", async () => {

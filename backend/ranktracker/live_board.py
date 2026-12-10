@@ -5,11 +5,13 @@ on their next turn, and my cards that go with winning on my turn.
 The field lives in memory, like the live mulligan: it only matters while the match is
 being played."""
 
+import math
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from collections import Counter
+from itertools import product
 from typing import Literal
 
 from ranktracker.card_effects import CardEffects
@@ -17,7 +19,7 @@ from ranktracker.catalog import Card
 from ranktracker.live_mulligan import Leaning, leaning
 from ranktracker.matches import Match
 from ranktracker.play_points import goes_second, max_play_points
-from ranktracker.stats import DEFAULT_SMALL_SAMPLE, CardStats, Filters, Stats, VersusDeck, Winrate
+from ranktracker.stats import DEFAULT_SMALL_SAMPLE, CardStats, Filters, Phase, Stats, VersusDeck, Winrate, phase_of
 
 MAX_OPPONENT_PLAYS = 5
 
@@ -70,12 +72,12 @@ class OpponentPlay:
     base_card_id: int
     name: str
     cost: int
-    seen_on_turn: int
-    """Matches against the class where they played it on this turn."""
+    seen_in_phase: int
+    """Matches against the class (and tag) where they played it in this phase of the match."""
     share: float
-    """Of my matches against the class (and tag)."""
+    """Of those matches that reached this phase."""
     winrate: Winrate
-    """Mine, in the matches where they played it on this turn."""
+    """Mine, in the matches where they played it in this phase."""
     versus: VersusDeck | None
     played_this_match: bool
 
@@ -88,10 +90,16 @@ class OpponentOutlook:
     """The opponent tag of the match, when it narrows the history."""
     turn_number: int
     """Their turn being played, or their next one."""
+    phase: Phase
+    """The phase of the match of that turn (ticket 25 of phase 2)."""
+    play_points: int
+    """The most they can spend on that turn: their likely plays cost no more."""
     matches: Winrate
-    """My matches against the class (and tag): what the shares are of."""
+    """My matches against the class (and tag)."""
+    reached: int
+    """Of those, the ones where they got to this phase: what the shares are of."""
     plays: list[OpponentPlay]
-    """Most frequent on that turn first."""
+    """Most frequent in that phase first, then cheapest."""
 
 
 Play = Literal["play", "hold", "lean_play", "lean_hold", "no_difference", "few_data"]
@@ -112,13 +120,16 @@ class MyCardOnTurn:
     cost: int
     copies: int
     """In the hand (known hand), or left in the deck (cards I may have drawn)."""
-    on_turn: Winrate | None
-    """Mine, in the matches where I played it on this turn; None if never."""
+    in_phase: Winrate | None
+    """Mine, in the matches where I played it in this phase of the match; None if never."""
     deck: Winrate | None
     """Mine, in the matches of decks that carry it."""
     adjusted: float | None
     suggestion: Play
-    """Play it or hold it this turn, from how playing it on this turn went."""
+    """Play it or hold it this turn, from how playing it in this phase went."""
+    hand_chance: float | None = None
+    draw_chance: float | None = None
+    """For a card I may have drawn: as its DeckCard says. None for the known hand."""
 
 
 OPENING_HAND = 4
@@ -135,6 +146,9 @@ class DeckCard:
     draw_chance: float | None
     """Of drawing one next: copies_left / (cards in the deck + unknown cards in my hand),
     the cards not seen. None when there are none."""
+    hand_chance: float | None
+    """Of holding at least one among the unknown cards in my hand (ticket 24 of phase 2):
+    drawn without replacement from the cards not seen. None when there are none."""
 
 
 @dataclass(frozen=True)
@@ -162,10 +176,44 @@ class DeckState:
     """Cards with copies left, cheapest first."""
 
 
+FIELD_PLACES = 5
+"""Followers and amulets a side of the field holds."""
+SPELL = 4
+"""Card type of a spell: the only one that takes no place on the field."""
+MAX_LIKELY_PLANS = 2
+
+
+@dataclass(frozen=True)
+class PlanCard:
+    base_card_id: int
+    name: str
+    cost: int
+    known: bool
+    """In the hand I know I hold; otherwise a card I may hold, with hand_chance."""
+    hand_chance: float | None
+
+
+@dataclass(frozen=True)
+class PlayPlan:
+    """Cards to play together this turn (ticket 25 of phase 2), within my play points and
+    the free places on my field. Base costs only: no enhance, no reductions."""
+
+    cards: list[PlanCard]
+    """Cheapest first."""
+    play_points: int
+    """What it spends."""
+    chance: float
+    """1 with the cards I know I hold; otherwise the chance I hold its one unknown card."""
+    edge: float
+    """The sum, over its cards with data, of how much better than usual playing them in
+    this phase went: adjusted minus my winrate with decks that carry them."""
+
+
 @dataclass(frozen=True)
 class MyOutlook:
     turn_number: int
     """My turn being played, or my next one."""
+    phase: Phase
     play_points: int
     """The most I can spend on it, the extra one included."""
     extra_play_point: bool
@@ -178,6 +226,9 @@ class MyOutlook:
     playable: list[MyCardOnTurn]
     """The rest of my list I can pay this turn: cards I may have drawn. Best first."""
     deck: DeckState
+    plans: list[PlayPlan]
+    """The plan that spends the most play points with the cards I know I hold, then up to
+    MAX_LIKELY_PLANS that spend more with one card I may hold."""
 
 
 @dataclass(frozen=True)
@@ -203,7 +254,7 @@ def build_board(
         match_id=match.id,
         field=field,
         opponent=_opponent(match, stats, base_of, small_sample),
-        mine=_mine(match, stats, known, small_sample, effects or {}),
+        mine=_mine(match, field, stats, known, small_sample, effects or {}),
     )
 
 
@@ -215,15 +266,24 @@ def _turn_of(match: Match, player: str) -> int:
 
 def _opponent(match: Match, stats: Stats, base_of: dict[int, int], small_sample: int) -> OpponentOutlook:
     turn = _turn_of(match, "opponent")
+    phase = phase_of(turn)
+    pp = max_play_points(turn, "opponent", match.turn_order)
     class_id = match.opponent_class_id
     empty = Winrate(n=0, wins=0, winrate=None, ci_low=None, ci_high=None, small_sample=True)
+
+    def outlook(tag: str | None, matches: Winrate, reached: int, plays: list[OpponentPlay]) -> OpponentOutlook:
+        return OpponentOutlook(
+            opponent_class_id=class_id, tag=tag, turn_number=turn, phase=phase, play_points=pp, matches=matches, reached=reached, plays=plays
+        )
+
     if class_id is None:
-        return OpponentOutlook(opponent_class_id=None, tag=None, turn_number=turn, matches=empty, plays=[])
+        return outlook(None, empty, 0, [])
     tag = match.opponent_tags[0] if match.opponent_tags else None
     filters = Filters(opponent_class_id=class_id, mode=match.mode, format=match.format, opponent_tag=tag)
     entry = next((entry for entry in stats.opponent_cards(filters, small_sample).classes if entry.opponent_class_id == class_id), None)
     if entry is None:
-        return OpponentOutlook(opponent_class_id=class_id, tag=tag, turn_number=turn, matches=empty, plays=[])
+        return outlook(tag, empty, 0, [])
+    reached = next(each.n for each in entry.reached if each.phase == phase)
     played = {
         base_of.get(event.card_id)
         for event in match.events
@@ -231,28 +291,28 @@ def _opponent(match: Match, stats: Stats, base_of: dict[int, int], small_sample:
     }
     plays = []
     for card in entry.cards:
-        on_turn = next((each for each in card.by_turn if each.turn_number == turn), None)
-        if on_turn is None:
+        in_phase = next((each for each in card.by_phase if each.phase == phase), None)
+        if in_phase is None or card.cost > pp or reached == 0:
             continue
         plays.append(
             OpponentPlay(
                 base_card_id=card.base_card_id,
                 name=card.name,
                 cost=card.cost,
-                seen_on_turn=on_turn.n,
-                share=on_turn.n / entry.matches.n,
-                winrate=_plain(on_turn),
-                versus=on_turn.versus,
+                seen_in_phase=in_phase.n,
+                share=in_phase.n / reached,
+                winrate=_plain(in_phase),
+                versus=in_phase.versus,
                 played_this_match=card.base_card_id in played,
             )
         )
-    plays.sort(key=lambda play: (-play.seen_on_turn, play.cost, play.name))
-    return OpponentOutlook(
-        opponent_class_id=class_id, tag=tag, turn_number=turn, matches=entry.matches, plays=plays[:MAX_OPPONENT_PLAYS]
-    )
+    plays.sort(key=lambda play: (-play.seen_in_phase, play.cost, play.name))
+    return outlook(tag, entry.matches, reached, plays[:MAX_OPPONENT_PLAYS])
 
 
-def _mine(match: Match, stats: Stats, known: dict[int, Card], small_sample: int, effects: dict[int, CardEffects]) -> MyOutlook:
+def _mine(
+    match: Match, field: BoardField | None, stats: Stats, known: dict[int, Card], small_sample: int, effects: dict[int, CardEffects]
+) -> MyOutlook:
     turn = _turn_of(match, "me")
     # Every deck of mine that carries a card counts, as in the live mulligan: a new
     # version of a deck starts with no matches of its own.
@@ -279,6 +339,8 @@ def _mine(match: Match, stats: Stats, known: dict[int, Card], small_sample: int,
     deduced: Counter[tuple[int, int]] = Counter()  # (turn, base): put in my hand by an effect, not yet seen
     names = {card.base_card_id: (card.name, card.cost) for card in known.values()}
     names.update({entry.base_card_id: (entry.name, entry.cost) for entry in match.deck_list.cards})
+    types = {card.base_card_id: card.type for card in known.values()}
+    types.update({entry.base_card_id: entry.type for entry in match.deck_list.cards})
 
     def to_hand(base: int, turn_number: int, from_deck: bool) -> None:
         hand[base] += 1
@@ -323,7 +385,7 @@ def _mine(match: Match, stats: Stats, known: dict[int, Card], small_sample: int,
     def entry(base: int, copies: int) -> MyCardOnTurn:
         stats_of = by_base.get(base)
         name, cost = (stats_of.name, stats_of.cost) if stats_of else names[base]
-        return _on_turn(base, name, cost, copies, stats_of, turn)
+        return _in_phase(base, name, cost, copies, stats_of, phase_of(turn))
 
     known_hand = [entry(base, copies) for base, copies in hand.items() if copies > 0]
     known_hand.sort(key=lambda card: (card.cost, card.name))
@@ -335,14 +397,26 @@ def _mine(match: Match, stats: Stats, known: dict[int, Card], small_sample: int,
         if hand[base] == 0 and copies > played[base] and names[base][1] <= pp
     ]
     playable.sort(key=lambda card: (-(card.adjusted if card.adjusted is not None else -1), card.cost, card.name))
+    deck = _deck(match, in_list, seen, drawn_played, effect_draws, banished, over_copies, names, effects)
+    left = {card.base_card_id: card for card in deck.cards}
+    playable = [
+        replace(card, hand_chance=left[card.base_card_id].hand_chance, draw_chance=left[card.base_card_id].draw_chance)
+        if card.base_card_id in left
+        else replace(card, hand_chance=0.0, draw_chance=0.0)
+        for card in playable
+    ]
+    free = FIELD_PLACES - (len(field.me) if field is not None else 0)
+    plans = _plans(known_hand, playable, pp, free, types)
     return MyOutlook(
         turn_number=turn,
+        phase=phase_of(turn),
         play_points=pp,
         extra_play_point=goes_second("me", match.turn_order),
         mulligan_known=match.mulligan is not None,
         hand=known_hand,
         playable=playable,
-        deck=_deck(match, in_list, seen, drawn_played, effect_draws, banished, over_copies, names, effects),
+        deck=deck,
+        plans=plans,
     )
 
 
@@ -378,6 +452,7 @@ def _deck(
             cost=names[base][1],
             copies_left=copies,
             draw_chance=copies / pool if pool > 0 else None,
+            hand_chance=_chance_in_hand(pool, copies, unknown_in_hand),
         )
         for base, copies in left.items()
         if copies > 0
@@ -396,14 +471,75 @@ def _deck(
     )
 
 
-def _on_turn(base: int, name: str, cost: int, copies: int, card: CardStats | None, turn: int) -> MyCardOnTurn:
-    on_turn = None if card is None else next((each for each in card.by_turn if each.turn_number == turn), None)
+def _chance_in_hand(unseen: int, copies: int, unknown: int) -> float | None:
+    """At least one of `copies` among `unknown` cards taken from `unseen`, without replacement."""
+    if unseen <= 0:
+        return None
+    unknown = min(unknown, unseen)
+    return 1 - math.comb(unseen - copies, unknown) / math.comb(unseen, unknown)
+
+
+def _in_phase(base: int, name: str, cost: int, copies: int, card: CardStats | None, phase: Phase) -> MyCardOnTurn:
+    in_phase = None if card is None else next((each for each in card.by_phase if each.phase == phase), None)
     deck = None if card is None else card.deck
-    if on_turn is None or on_turn.versus is None:
+    if in_phase is None or in_phase.versus is None:
         return MyCardOnTurn(base, name, cost, copies, None, deck, None, "few_data")
-    versus = on_turn.versus
-    lean = leaning(on_turn.n, versus.adjusted, deck.winrate if deck else None, versus.notable, versus.vs_deck)
-    return MyCardOnTurn(base, name, cost, copies, _plain(on_turn), deck, versus.adjusted, _PLAY[lean])
+    versus = in_phase.versus
+    lean = leaning(in_phase.n, versus.adjusted, deck.winrate if deck else None, versus.notable, versus.vs_deck)
+    return MyCardOnTurn(base, name, cost, copies, _plain(in_phase), deck, versus.adjusted, _PLAY[lean])
+
+
+def _edge(card: MyCardOnTurn) -> float:
+    if card.adjusted is None or card.deck is None or card.deck.winrate is None:
+        return 0.0
+    return card.adjusted - card.deck.winrate
+
+
+def _plans(hand: list[MyCardOnTurn], playable: list[MyCardOnTurn], pp: int, free: int, types: dict[int, int]) -> list[PlayPlan]:
+    """Every way to play the cards I know I hold within my play points and free places,
+    the best kept; then the best that add one card I may hold and spend more."""
+
+    def places(card: MyCardOnTurn) -> int:
+        return 0 if types.get(card.base_card_id) == SPELL else 1
+
+    hand = [card for card in hand if card.cost <= pp]
+    combos: list[list[MyCardOnTurn]] = []
+    for counts in product(*(range(card.copies + 1) for card in hand)):
+        cards = [card for card, count in zip(hand, counts) for _ in range(count)]
+        if sum(card.cost for card in cards) <= pp and sum(places(card) for card in cards) <= free:
+            combos.append(cards)
+
+    def plan(cards: list[MyCardOnTurn], extra: MyCardOnTurn | None) -> PlayPlan:
+        every = sorted(cards + ([extra] if extra else []), key=lambda card: (card.cost, card.name))
+        return PlayPlan(
+            cards=[
+                PlanCard(card.base_card_id, card.name, card.cost, known=card is not extra, hand_chance=None if card is not extra else card.hand_chance)
+                for card in every
+            ],
+            play_points=sum(card.cost for card in every),
+            chance=1.0 if extra is None else extra.hand_chance or 0.0,
+            edge=sum(_edge(card) for card in every),
+        )
+
+    def best(plans: list[PlayPlan]) -> PlayPlan | None:
+        return max(plans, key=lambda each: (each.play_points, each.edge, -len(each.cards)), default=None)
+
+    known = best([plan(cards, None) for cards in combos if cards])
+    spent = known.play_points if known else 0
+    likely = []
+    for extra in playable:
+        if not extra.hand_chance:
+            continue
+        fitting = [
+            plan(cards, extra)
+            for cards in combos
+            if sum(card.cost for card in cards) + extra.cost <= pp and sum(places(card) for card in cards) + places(extra) <= free
+        ]
+        candidate = best([each for each in fitting if each.play_points > spent])
+        if candidate:
+            likely.append(candidate)
+    likely.sort(key=lambda each: (-each.play_points, -each.chance, -each.edge))
+    return ([known] if known else []) + likely[:MAX_LIKELY_PLANS]
 
 
 def _plain(group: Winrate) -> Winrate:

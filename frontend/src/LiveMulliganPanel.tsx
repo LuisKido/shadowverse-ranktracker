@@ -1,6 +1,7 @@
 import type { LiveMulligan, LiveMulliganSide } from "./api";
 import { CardArt } from "./CardArt";
 import { percent } from "./labels";
+import { DataMeter, SuggestionSymbol, SURE_MATCHES } from "./Suggestion";
 
 type Suggestion = LiveMulliganSide["suggestion"];
 type Order = "first" | "second";
@@ -35,9 +36,6 @@ const CONFIDENCE: Record<Suggestion, string> = {
 const VERSUS = { above: "por encima", below: "por debajo", even: "igual" } as const;
 const ORDER_LABEL: Record<Order, string> = { first: "Primero", second: "Segundo" };
 
-/** Matches with the card in hand a firm suggestion needs (the backend's NOTABLE_MIN_MATCHES). */
-const SURE_MATCHES = 20;
-
 /**
  * The mulligan the detector sees while I choose it: what to do with each card dealt,
  * going first and second (the turn order is not known yet), from how my hands with it
@@ -54,22 +52,22 @@ export function LiveMulliganPanel({ mulligan }: { mulligan: LiveMulligan }) {
       <p className="muted">{mulligan.deck_name} · mira la columna de tu orden de Turno.</p>
       <ul className="live-mulligan-legend" aria-label="Qué significa cada símbolo">
         <li>
-          <span className="mulligan-symbol is-keep">✓</span> quédatela
+          <SuggestionSymbol symbol="✓" kind="keep" /> quédatela
         </li>
         <li>
-          <span className="mulligan-symbol is-return">↺</span> devuélvela
+          <SuggestionSymbol symbol="↺" kind="return" /> devuélvela
         </li>
         <li>
-          <span className="mulligan-symbol is-no-difference">=</span> da igual
+          <SuggestionSymbol symbol="=" kind="no-difference" /> da igual
         </li>
         <li>
-          <span className="mulligan-symbol is-few-data">?</span> faltan datos
+          <SuggestionSymbol symbol="?" kind="few-data" /> faltan datos
         </li>
         <li>
-          <span className="mulligan-symbol is-keep is-lean">✓</span> borde punteado: tendencia
+          <SuggestionSymbol symbol="✓" kind="keep" lean /> borde punteado: tendencia
         </li>
         <li>
-          <span className="mulligan-meter-sample" aria-hidden="true" /> Partidas de {SURE_MATCHES} para estar seguro
+          <span className="suggestion-meter-sample" aria-hidden="true" /> Partidas de {SURE_MATCHES} para estar seguro
         </li>
       </ul>
       <div className="table-scroll">
@@ -128,7 +126,7 @@ function SideCell({ order, side }: { order: Order; side: LiveMulliganSide | null
     return (
       <td aria-label={name} title={name} className="live-side is-few-data">
         <span className="live-side-body">
-          <span className="mulligan-symbol is-few-data">?</span>
+          <SuggestionSymbol symbol="?" kind="few-data" />
           <span className="live-side-numbers">
             <span className="muted">nunca en tu mano</span>
             <DataMeter matches={0} />
@@ -143,7 +141,7 @@ function SideCell({ order, side }: { order: Order; side: LiveMulliganSide | null
   return (
     <td aria-label={name} title={`${name}. ${CONFIDENCE[side.suggestion]}`} className={`live-side is-${kind}`}>
       <span className="live-side-body">
-        <span className={`mulligan-symbol is-${kind}${lean ? " is-lean" : ""}`}>{SYMBOL[side.suggestion]}</span>
+        <SuggestionSymbol symbol={SYMBOL[side.suggestion]} kind={kind} lean={lean} />
         <span className="live-side-numbers">
           <span>
             {side.in_hand.wins} de {side.in_hand.n} · {percent(side.in_hand.winrate)}
@@ -152,22 +150,5 @@ function SideCell({ order, side }: { order: Order; side: LiveMulliganSide | null
         </span>
       </span>
     </td>
-  );
-}
-
-/** How many of the matches a firm suggestion needs there already are. */
-function DataMeter({ matches }: { matches: number }) {
-  const now = Math.min(matches, SURE_MATCHES);
-  return (
-    <span
-      role="meter"
-      aria-label={`${now} de ${SURE_MATCHES} Partidas para estar seguro`}
-      aria-valuenow={now}
-      aria-valuemin={0}
-      aria-valuemax={SURE_MATCHES}
-      className="mulligan-meter"
-    >
-      <span style={{ width: `${(now / SURE_MATCHES) * 100}%` }} />
-    </span>
   );
 }

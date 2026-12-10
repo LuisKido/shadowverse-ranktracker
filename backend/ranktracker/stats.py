@@ -21,6 +21,15 @@ NOTABLE_MIN_MATCHES = 20
 """A card's winrate stands out from its deck's by at least NOTABLE_DIFFERENCE, over at
 least NOTABLE_MIN_MATCHES matches (Tieralis's rule)."""
 PRIOR_MATCHES = 10
+
+Phase = Literal["early", "mid", "late"]
+PHASES: tuple[tuple[Phase, int], ...] = (("early", 1), ("mid", 4), ("late", 7))
+"""Each phase of a match and the first turn of it, counted per player (ticket 25 of phase
+2): with a few dozen matches, a single turn holds too few of them."""
+
+
+def phase_of(turn_number: int) -> Phase:
+    return next(phase for phase, first in reversed(PHASES) if turn_number >= first)
 """How many matches of the deck's winrate an adjusted winrate starts from: with few
 matches it stays near the deck's, and moves away as they add up."""
 
@@ -89,6 +98,12 @@ class TurnPlayedWinrate(Winrate):
 
 
 @dataclass(frozen=True)
+class PhasePlayedWinrate(Winrate):
+    phase: Phase = "early"
+    versus: VersusDeck | None = None
+
+
+@dataclass(frozen=True)
 class CardStats:
     base_card_id: int
     name: str
@@ -103,6 +118,8 @@ class CardStats:
     played_vs_deck: VersusDeck
     by_turn: list[TurnPlayedWinrate]
     """By the turn it was played; a match counts once per turn it was played in."""
+    by_phase: list[PhasePlayedWinrate]
+    """By the phase it was played in; a match counts once per phase."""
 
 
 @dataclass(frozen=True)
@@ -154,6 +171,20 @@ class OpponentTurnWinrate(Winrate):
 
 
 @dataclass(frozen=True)
+class OpponentPhaseWinrate(Winrate):
+    phase: Phase = "early"
+    versus: VersusDeck | None = None
+    """Against my winrate against that class."""
+
+
+@dataclass(frozen=True)
+class PhaseReached:
+    phase: Phase
+    n: int
+    """Matches where the opponent had a turn in that phase."""
+
+
+@dataclass(frozen=True)
 class OpponentCardStats:
     """A card the opponent played, and how my matches went when they did."""
 
@@ -167,6 +198,8 @@ class OpponentCardStats:
     versus: VersusDeck
     """Against my winrate against that class (vs_deck: above or below it)."""
     by_turn: list[OpponentTurnWinrate]
+    by_phase: list[OpponentPhaseWinrate]
+    """By the phase they played it in; a match counts once per phase."""
 
 
 @dataclass(frozen=True)
@@ -174,6 +207,8 @@ class OpponentClassCards:
     opponent_class_id: int | None
     matches: Winrate
     """My winrate against the class: what each of its cards is compared with."""
+    reached: list[PhaseReached]
+    """How many of those matches got to each phase: what a share in a phase is of."""
     cards: list[OpponentCardStats]
     """Most seen first."""
 
@@ -298,9 +333,11 @@ class Stats:
             lists_with.setdefault(row.base_card_id, set()).add(row.deck_list_id)
         played_in: dict[int, set[int]] = {}
         turns_of: dict[int, dict[int, set[int]]] = {}
+        phases_of: dict[int, dict[Phase, set[int]]] = {}
         for row in plays:  # distinct match-card-turn
             played_in.setdefault(row.base_card_id, set()).add(row.match_id)
             turns_of.setdefault(row.base_card_id, {}).setdefault(row.turn_number, set()).add(row.match_id)
+            phases_of.setdefault(row.base_card_id, {}).setdefault(phase_of(row.turn_number), set()).add(row.match_id)
         list_of = {row.id: row.deck_list_id for row in match_rows}
 
         def winrate(match_ids) -> Winrate:
@@ -333,6 +370,15 @@ class Stats:
                         )
                         for turn, matches_on_turn in sorted(turns_of.get(base_id, {}).items())
                     ],
+                    by_phase=[
+                        PhasePlayedWinrate(
+                            phase=phase,
+                            versus=_versus(winrate(phases_of[base_id][phase]), deck),
+                            **_winrate([result_of[match_id] for match_id in phases_of[base_id][phase]], small_sample),
+                        )
+                        for phase, _ in PHASES
+                        if phase in phases_of.get(base_id, {})
+                    ],
                 )
             )
         report.sort(key=lambda card: (-card.played.n, card.cost, card.name))
@@ -341,9 +387,9 @@ class Stats:
     def opponent_cards(self, filters: Filters, small_sample: int = DEFAULT_SMALL_SAMPLE) -> OpponentCardsReport:
         """Like the general winrate, incomplete matches count: recording the opponent is
         optional, so a card counts where it was recorded."""
-        counted = _counted(select(matches.c.id, matches.c.result, matches.c.opponent_class_id), filters).where(
-            matches.c.record_status != "invalid"
-        )
+        counted = _counted(
+            select(matches.c.id, matches.c.result, matches.c.opponent_class_id, matches.c.turn_order, matches.c.turn_index), filters
+        ).where(matches.c.record_status != "invalid")
         with self._engine.connect() as connection:
             match_rows = connection.execute(counted).all()
             plays = connection.execute(
@@ -364,10 +410,14 @@ class Stats:
         class_of = {row.id: row.opponent_class_id for row in match_rows}
         seen_in: dict[tuple[int | None, int], set[int]] = {}
         turns_of: dict[tuple[int | None, int], dict[int, set[int]]] = {}
+        phases_of: dict[tuple[int | None, int], dict[Phase, set[int]]] = {}
+        last_turn = {row.id: _turns_had(row.turn_order, row.turn_index, "opponent") for row in match_rows}
         for row in plays:  # distinct match-card-turn
             key = (class_of[row.match_id], row.base_card_id)
             seen_in.setdefault(key, set()).add(row.match_id)
             turns_of.setdefault(key, {}).setdefault(row.turn_number, set()).add(row.match_id)
+            phases_of.setdefault(key, {}).setdefault(phase_of(row.turn_number), set()).add(row.match_id)
+            last_turn[row.match_id] = max(last_turn[row.match_id], row.turn_number)  # a match recorded without its turns
         against: dict[int | None, set[int]] = {}
         for row in match_rows:
             against.setdefault(row.opponent_class_id, set()).add(row.id)
@@ -400,10 +450,23 @@ class Stats:
                             )
                             for turn, on_turn in sorted(turns_of[(card_class, base_id)].items())
                         ],
+                        by_phase=[
+                            OpponentPhaseWinrate(
+                                phase=phase,
+                                versus=_versus(winrate(phases_of[(card_class, base_id)][phase]), baseline),
+                                **_winrate([result_of[match_id] for match_id in phases_of[(card_class, base_id)][phase]], small_sample),
+                            )
+                            for phase, _ in PHASES
+                            if phase in phases_of[(card_class, base_id)]
+                        ],
                     )
                 )
             class_cards.sort(key=lambda card: (-card.seen.n, card.cost, card.name))
-            classes.append(OpponentClassCards(opponent_class_id=class_id, matches=baseline, cards=class_cards))
+            reached = [
+                PhaseReached(phase=phase, n=sum(1 for match_id in class_matches if last_turn[match_id] >= first))
+                for phase, first in PHASES
+            ]
+            classes.append(OpponentClassCards(opponent_class_id=class_id, matches=baseline, reached=reached, cards=class_cards))
         return OpponentCardsReport(classes=classes)
 
     def mulligan(self, filters: Filters, small_sample: int = DEFAULT_SMALL_SAMPLE) -> MulliganReport:
@@ -518,6 +581,13 @@ def _counts_as_play():
         else_=0,
     )
     return and_(cards.c.cost <= func.min(match_events.c.turn_number, MAX_PP) + goes_second, match_events.c.fusion.is_(None))
+
+
+def _turns_had(turn_order: str, turn_index: int, player: str) -> int:
+    """How many turns `player` had once a match got to turn_index (turns alternate, the
+    player going first has the even indices)."""
+    goes_first = (player == "me") == (turn_order == "first")
+    return (turn_index + 2) // 2 if goes_first else (turn_index + 1) // 2
 
 
 def _counted(query, filters: Filters):
