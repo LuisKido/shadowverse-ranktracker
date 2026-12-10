@@ -112,6 +112,9 @@ export function fakeMatchServer(options: { lastUsedDeckListId?: number | null; o
         mulligan: null,
         opponent_tags: [],
         detected: false,
+        opponent_name: null,
+        opponent_points: null,
+        my_points: null,
       });
       return current;
     },

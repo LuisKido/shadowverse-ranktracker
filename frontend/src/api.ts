@@ -130,6 +130,10 @@ export type Match = {
   detected: boolean;
   /** My hand at the start of my turns, as live read it (ticket 14 of phase 2). */
   hands?: TurnHand[];
+  /** Both players as the VS screen showed them (ticket 32 of phase 2); null when it was not seen. */
+  opponent_name: string | null;
+  opponent_points: number | null;
+  my_points: number | null;
 };
 
 /** My hand at the start of one of my turns, as live read it: a card with no card_id was found but
@@ -157,6 +161,10 @@ export type MatchSummary = {
   closed_at: string | null;
   turns: number;
   events: number;
+  /** Both players as the VS screen showed them (ticket 32 of phase 2); null when it was not seen. */
+  opponent_name: string | null;
+  opponent_points: number | null;
+  my_points: number | null;
 };
 
 /** A winrate with its sample size and its 95 % Wilson interval. */

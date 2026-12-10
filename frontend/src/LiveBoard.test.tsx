@@ -386,6 +386,18 @@ describe("LiveBoardPanel: the opponent from the VS screen (ticket 32)", () => {
     expect(rival).toHaveTextContent("8279 PM");
     expect(rival).toHaveTextContent("Ya jugaste 3 veces contra Kennn: 2–1");
     expect(rival).toHaveTextContent("Tú: 15911 PM");
+    expect(within(rival).getByText("Contra")).toBeInTheDocument();
+  });
+
+  it("colors my record by whether I am ahead or behind against them", () => {
+    const { rerender } = render(<LiveBoardPanel board={{ ...board, rival: kennn }} />);
+    expect(screen.getByText(/Ya jugaste/)).toHaveClass("is-ahead");
+
+    rerender(<LiveBoardPanel board={{ ...board, rival: { ...kennn, wins: 1, losses: 2 } }} />);
+    expect(screen.getByText(/Ya jugaste/)).toHaveClass("is-behind");
+
+    rerender(<LiveBoardPanel board={{ ...board, rival: { ...kennn, wins: 1, losses: 1 } }} />);
+    expect(screen.getByText(/Ya jugaste/)).toHaveClass("is-even");
   });
 
   it("says so the first time against them", () => {

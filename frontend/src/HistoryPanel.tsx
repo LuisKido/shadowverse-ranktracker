@@ -53,6 +53,8 @@ export function HistoryPanel({ api, refreshMs = REFRESH_MS }: { api: ApiClient; 
                 <th scope="col">Fecha</th>
                 <th scope="col">Mazo</th>
                 <th scope="col">Rival</th>
+                <th scope="col">Jugador</th>
+                <th scope="col" className="numeric">Tus PM</th>
                 <th scope="col">Orden</th>
                 <th scope="col">Resultado</th>
                 <th scope="col">Estado</th>
@@ -68,6 +70,17 @@ export function HistoryPanel({ api, refreshMs = REFRESH_MS }: { api: ApiClient; 
                   <td>{dateTime(match.started_at)}</td>
                   <td>{match.deck_name}</td>
                   <td>{match.opponent_class_id === null ? "—" : className(match.opponent_class_id)}</td>
+                  <td>
+                    {match.opponent_name === null ? (
+                      "—"
+                    ) : (
+                      <>
+                        {match.opponent_name}
+                        {match.opponent_points !== null && <span className="muted">{` ${match.opponent_points} PM`}</span>}
+                      </>
+                    )}
+                  </td>
+                  <td className="numeric">{match.my_points ?? "—"}</td>
                   <td>{TURN_ORDER_LABEL[match.turn_order]}</td>
                   <td>
                     <ResultBadge match={match} />
@@ -118,7 +131,9 @@ function MatchDetail({ match, onBack, onDelete }: { match: Match; onBack: () => 
       <h2 className="screen-title">Partida #{match.id}</h2>
       <p className="muted">
         {dateTime(match.started_at)} · {match.deck_list.deck_name} · {TURN_ORDER_LABEL[match.turn_order]} · Rival:{" "}
-        {match.opponent_class_id === null ? "—" : className(match.opponent_class_id)} · {match.detected ? "Detectada" : "Manual"}
+        {match.opponent_class_id === null ? "—" : className(match.opponent_class_id)}
+        {match.opponent_name !== null && ` · ${match.opponent_name}${match.opponent_points !== null ? ` (${match.opponent_points} PM)` : ""}`}
+        {match.my_points !== null && ` · Tus PM: ${match.my_points}`} · {match.detected ? "Detectada" : "Manual"}
         {match.record_status && ` · ${RECORD_STATUS_LABEL[match.record_status]}`} · <ResultBadge match={match} />
       </p>
       {match.note && <p>{match.note}</p>}

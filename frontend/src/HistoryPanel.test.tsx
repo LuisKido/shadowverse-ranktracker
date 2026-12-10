@@ -24,6 +24,9 @@ function summary(overrides: Partial<MatchSummary> = {}): MatchSummary {
     closed_at: "2026-12-08T22:48:00Z",
     turns: 13,
     events: 19,
+    opponent_name: null,
+    opponent_points: null,
+    my_points: null,
     ...overrides,
   };
 }
@@ -62,6 +65,9 @@ const detail: Match = {
   },
   opponent_tags: [],
   detected: true,
+  opponent_name: "MrDeath",
+  opponent_points: 49461,
+  my_points: 16773,
 };
 
 describe("HistoryPanel", () => {
@@ -80,6 +86,23 @@ describe("HistoryPanel", () => {
     expect(rows[1]).toHaveTextContent("Victoria");
     expect(rows[1]).toHaveTextContent("Completa");
     expect(rows[1]).toHaveTextContent("Detectada");
+  });
+
+  it("shows who I played and our points, as the VS screen showed them (ticket 32)", async () => {
+    const api = fakeApiClient({
+      listMatches: async () => [
+        summary({ id: 2, opponent_name: "MrDeath", opponent_points: 49461, my_points: 16773 }),
+        summary({ id: 1, opponent_name: "Kennn", opponent_points: null, my_points: null }),
+        summary({ id: 0 }),
+      ],
+    });
+    render(<HistoryPanel api={api} />);
+
+    const [mrDeath, kennn, unknown] = await screen.findAllByRole("row", { name: /Swordcraft Imperial/ });
+    expect(within(mrDeath).getByText("MrDeath", { exact: false })).toHaveTextContent("MrDeath 49461 PM");
+    expect(within(mrDeath).getByRole("cell", { name: "16773" })).toBeInTheDocument();
+    expect(within(kennn).getByRole("cell", { name: "Kennn" })).toBeInTheDocument();
+    expect(within(unknown).getAllByRole("cell", { name: "—" }).length).toBeGreaterThanOrEqual(2);
   });
 
   it("says when there are no matches yet", async () => {
@@ -113,6 +136,7 @@ describe("HistoryPanel", () => {
     expect(added.closest("li")).toHaveTextContent("A tu mano");
     const theirs = within(screen.getByRole("list", { name: "Turno del Rival 1" })).getByText("Esqueleto");
     expect(theirs.closest("li")).toHaveTextContent("A la mano del Rival");
+    expect(screen.getByText(/Rival:/)).toHaveTextContent("Rival: Dragoncraft · MrDeath (49461 PM) · Tus PM: 16773");
   });
 
   it("deletes a match after confirming", async () => {

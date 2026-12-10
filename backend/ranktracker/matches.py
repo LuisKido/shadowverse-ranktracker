@@ -196,6 +196,10 @@ class MatchSummary:
     closed_at: datetime | None
     turns: int  # turns played so far, both players
     events: int
+    # Both players as the VS screen showed them (ticket 32); None when it was not seen.
+    opponent_name: str | None = None
+    opponent_points: int | None = None
+    my_points: int | None = None
 
 
 @dataclass(frozen=True)
@@ -534,6 +538,9 @@ class Matches:
                 closed_at=row.closed_at,
                 turns=row.turn_index + 1,
                 events=row.events,
+                opponent_name=row.opponent_name,
+                opponent_points=row.opponent_points,
+                my_points=row.my_points,
             )
             for row in rows
         ]

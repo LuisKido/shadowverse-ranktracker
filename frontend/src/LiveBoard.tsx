@@ -40,14 +40,16 @@ export function LiveBoardPanel({ board }: { board: LiveBoard }) {
 
 function RivalLine({ rival }: { rival: LiveRival }) {
   const played = rival.wins + rival.losses;
+  const standing = played === 0 ? "is-first" : rival.wins > rival.losses ? "is-ahead" : rival.wins < rival.losses ? "is-behind" : "is-even";
   return (
-    <section className="live-rival" aria-labelledby="live-rival-title">
+    <section className="panel live-rival" aria-labelledby="live-rival-title">
       <h3 id="live-rival-title" className="visually-hidden">
         Rival de esta Partida
       </h3>
+      <span className="live-rival-label">Contra</span>
       <strong className="live-rival-name">{rival.name}</strong>
       {rival.points !== null && <span>{rival.points} PM</span>}
-      <span className="live-rival-record">
+      <span className={`live-rival-record ${standing}`}>
         {played === 0
           ? `Primera vez contra ${rival.name}`
           : `Ya jugaste ${played} ${played === 1 ? "vez" : "veces"} contra ${rival.name}: ${rival.wins}–${rival.losses}`}

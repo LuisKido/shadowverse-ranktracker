@@ -1654,8 +1654,27 @@ textarea:focus-visible {
   gap: 0.25rem 1rem;
 }
 
+.live-rival-label {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
 .live-rival-name {
-  font-size: 1.15rem;
+  font-size: 1.35rem;
+}
+
+.live-rival-record {
+  font-weight: 600;
+}
+
+.live-rival-record.is-ahead {
+  color: var(--heat-above);
+}
+
+.live-rival-record.is-behind {
+  color: var(--heat-below);
 }
 
 .live-board-columns {

@@ -39,6 +39,18 @@ def test_the_history_lists_every_match_newest_first_with_its_summary(client, dec
     assert (newer["closed_at"], newer["result"], newer["detected"]) == (None, None, True)
 
 
+
+def test_the_history_shows_who_i_played_and_our_points(client, deck_list_id):
+    """Ticket 32: as the VS screen showed them; unknown when live did not see it."""
+    body = {"deck_list_id": deck_list_id, "turn_order": "first", "detected": True, "opponent_name": "MrDeath", "opponent_points": 49461, "my_points": 16773}
+    close(client, client.post("/api/matches", json=body).json())
+    start_match(client, deck_list_id)
+
+    newer, older = client.get("/api/matches").json()
+
+    assert (older["opponent_name"], older["opponent_points"], older["my_points"]) == ("MrDeath", 49461, 16773)
+    assert (newer["opponent_name"], newer["opponent_points"], newer["my_points"]) == (None, None, None)
+
 def test_a_match_can_be_opened_by_id(client, deck_list_id):
     match = start_match(client, deck_list_id)
     client.post(f"/api/matches/{match['id']}/events", json={"card_id": PHILDAU})
